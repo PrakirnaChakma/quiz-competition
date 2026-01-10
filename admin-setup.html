@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Admin Setup/Reset</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#8a2be2">
+  <link href="images/RGHS_Refiners_Logo_favicon.png" rel="shortcut icon" type="image/x-icon"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #0f0f1a;
+      --text-color: #eaeaea;
+      --accent: #8a2be2;
+      --danger: #f44336;
+      --success: #4caf50;
+    }
+    
+    body { 
+      font-family: "Poppins", sans-serif;
+      background: radial-gradient(circle at top, #1a1a2e, var(--bg-color));
+      color: var(--text-color);
+      padding: 20px;
+      min-height: 100vh;
+      margin: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    
+    .container { 
+      background: rgba(40, 40, 60, 0.9);
+      padding: 30px; 
+      border-radius: 16px;
+      width: 100%;
+      max-width: 500px;
+      border: 1px solid rgba(138, 43, 226, 0.25);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    }
+    
+    input, button { 
+      width: 100%; 
+      padding: 14px; 
+      margin: 10px 0; 
+      box-sizing: border-box;
+      border-radius: 8px;
+      font-family: "Poppins", sans-serif;
+      font-size: 1rem;
+    }
+    
+    input { 
+      border: 1px solid rgba(138, 43, 226, 0.3);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-color);
+    }
+    
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(138, 43, 226, 0.2);
+    }
+    
+    button { 
+      background: linear-gradient(135deg, var(--accent), #a855f7);
+      color: white; 
+      border: none; 
+      cursor: pointer; 
+      font-weight: 600;
+      transition: all 0.25s ease;
+    }
+    
+    button:hover { 
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(138, 43, 226, 0.4);
+    }
+    
+    .error { 
+      color: #ff5252; 
+      background: rgba(255, 82, 82, 0.1); 
+      padding: 12px; 
+      border-radius: 8px; 
+      margin: 10px 0; 
+      border: 1px solid rgba(255, 82, 82, 0.3);
+      display: none;
+    }
+    
+    .success { 
+      color: var(--success); 
+      background: rgba(76, 175, 80, 0.1); 
+      padding: 12px; 
+      border-radius: 8px; 
+      margin: 10px 0; 
+      border: 1px solid rgba(76, 175, 80, 0.3);
+      display: none;
+    }
+    
+    .warning {
+      background: rgba(255, 152, 0, 0.1);
+      border: 1px solid rgba(255, 152, 0, 0.3);
+      padding: 15px;
+      border-radius: 8px;
+      margin: 20px 0;
+    }
+    
+    .logo {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+    
+    .logo img {
+      height: 60px;
+      margin-bottom: 10px;
+    }
+    
+    .tab-container {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    
+    .tab {
+      flex: 1;
+      padding: 12px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    
+    .tab.active {
+      background: rgba(138, 43, 226, 0.2);
+      border-color: var(--accent);
+    }
+    
+    .section {
+      display: none;
+    }
+    
+    .section.active {
+      display: block;
+    }
+    
+    .password-strength {
+      height: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 2px;
+      margin-top: 5px;
+      overflow: hidden;
+    }
+    
+    .password-strength-bar {
+      height: 100%;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+    
+    .strength-weak { background: #ff5252; }
+    .strength-fair { background: #ff9800; }
+    .strength-good { background: #4caf50; }
+    .strength-strong { background: #00bcd4; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo">
+      <img src="images/RGHS_Refiners_Logo_Allrounder.png" alt="RGHS Refiners Logo">
+      <h2 style="margin: 10px 0 5px 0;">Admin Password Management</h2>
+      <p style="color: #b5b5c5; margin: 0; font-size: 0.9rem;">
+        Setup or reset admin password
+      </p>
+    </div>
+    
+    <!-- Tab Navigation -->
+    <div class="tab-container">
+      <div class="tab active" data-tab="setup">Initial Setup</div>
+      <div class="tab" data-tab="reset">Reset Password</div>
+    </div>
+    
+    <!-- Setup Section (for first-time setup) -->
+    <div id="setupSection" class="section active">
+      <div class="warning">
+        <strong>⚠️ First Time Setup Only</strong>
+        <p style="margin: 8px 0 0 0; font-size: 0.9rem;">
+          Use this section only if no admin password has been set yet. default: admin123
+        </p>
+      </div>
+      
+      <input type="password" id="setupPassword" placeholder="New password (min 6 characters)" autocomplete="new-password">
+      <input type="password" id="setupConfirm" placeholder="Confirm new password" autocomplete="new-password">
+      <button onclick="setupAdmin()">Set Admin Password</button>
+    </div>
+    
+    <!-- Reset Section (for existing admin) -->
+    <div id="resetSection" class="section">
+      <div class="warning">
+        <strong>🔑 Reset Existing Password</strong>
+        <p style="margin: 8px 0 0 0; font-size: 0.9rem;">
+          Use this section only if you know the current admin password.
+          If forgotten, contact the system administrator.
+        </p>
+      </div>
+      
+      <input type="password" id="currentPassword" placeholder="Current admin password" autocomplete="current-password">
+      <input type="password" id="newPassword" placeholder="New password (min 6 characters)" autocomplete="new-password">
+      <input type="password" id="confirmPassword" placeholder="Confirm new password" autocomplete="new-password">
+      <div class="password-strength">
+        <div class="password-strength-bar" id="passwordStrengthBar"></div>
+      </div>
+      <button onclick="resetAdmin()">Reset Password</button>
+    </div>
+    
+    <div id="message"></div>
+    
+    <p style="margin-top: 30px; font-size: 0.9em; color: #b5b5c5; text-align: center;">
+      After setting password, go to <a href="admin-dashboard.html" style="color: #a855f7;">admin-dashboard.html</a> to login.
+    </p>
+  </div>
+  
+  <script>
+  // Tab switching
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const tabName = tab.dataset.tab;
+      
+      // Update tabs
+      document.querySelectorAll('.tab').forEach(t => {
+        t.classList.remove('active');
+      });
+      tab.classList.add('active');
+      
+      // Update sections
+      document.querySelectorAll('.section').forEach(section => {
+        section.classList.remove('active');
+      });
+      document.getElementById(tabName + 'Section').classList.add('active');
+    });
+  });
+  
+  // Password strength checker
+  document.getElementById('newPassword')?.addEventListener('input', (e) => {
+    checkPasswordStrength(e.target.value);
+  });
+  
+  function checkPasswordStrength(password) {
+    const bar = document.getElementById('passwordStrengthBar');
+    let score = 0;
+    
+    if (password.length >= 6) score += 1;
+    if (password.length >= 8) score += 1;
+    if (/[A-Z]/.test(password)) score += 1;
+    if (/[0-9]/.test(password)) score += 1;
+    if (/[^A-Za-z0-9]/.test(password)) score += 1;
+    
+    let width = 0;
+    let className = '';
+    
+    if (score === 0) {
+      width = 0;
+    } else if (score <= 2) {
+      width = 33;
+      className = 'strength-weak';
+    } else if (score === 3) {
+      width = 66;
+      className = 'strength-fair';
+    } else if (score === 4) {
+      width = 85;
+      className = 'strength-good';
+    } else {
+      width = 100;
+      className = 'strength-strong';
+    }
+    
+    bar.style.width = width + '%';
+    bar.className = 'password-strength-bar ' + className;
+  }
+  
+  function showMessage(message, isError = true) {
+    const messageEl = document.getElementById('message');
+    messageEl.innerHTML = `<div class="${isError ? 'error' : 'success'}">${message}</div>`;
+    messageEl.style.display = 'block';
+    
+    setTimeout(() => {
+      messageEl.style.display = 'none';
+    }, 5000);
+  }
+  
+  async function setupAdmin() {
+    const newPassword = document.getElementById('setupPassword').value;
+    const confirm = document.getElementById('setupConfirm').value;
+    
+    if (newPassword !== confirm) {
+      showMessage('Passwords do not match');
+      return;
+    }
+    
+    if (newPassword.length < 6) {
+      showMessage('Password must be at least 6 characters');
+      return;
+    }
+    
+    try {
+      showMessage('Setting password...', false);
+      
+      const response = await fetch('/.netlify/functions/adminAuth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          action: 'initialize', 
+          newPassword: newPassword 
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (response.ok) {
+        showMessage(data.message || 'Password set successfully!', false);
+        setTimeout(() => {
+          window.location.href = 'admin-dashboard.html';
+        }, 3000);
+      } else {
+        showMessage(data.error || 'Setup failed');
+      }
+    } catch (error) {
+      showMessage('Network error: ' + error.message);
+    }
+  }
+  
+  async function resetAdmin() {
+    const currentPassword = document.getElementById('currentPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    
+    if (newPassword !== confirmPassword) {
+      showMessage('New passwords do not match');
+      return;
+    }
+    
+    if (newPassword.length < 6) {
+      showMessage('Password must be at least 6 characters');
+      return;
+    }
+    
+    // First, try to login with current password to verify it
+    try {
+      const loginResponse = await fetch('/.netlify/functions/adminAuth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          action: 'login', 
+          password: currentPassword 
+        })
+      });
+      
+      const loginData = await loginResponse.json();
+      
+      if (!loginResponse.ok) {
+        showMessage('Current password is incorrect');
+        return;
+      }
+      
+      // Now change the password using the obtained token
+      const changeResponse = await fetch('/.netlify/functions/adminAuth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'changePassword',
+          token: loginData.token,
+          currentPassword: currentPassword,
+          newPassword: newPassword
+        })
+      });
+      
+      const changeData = await changeResponse.json();
+      
+      if (changeResponse.ok) {
+        showMessage(changeData.message || 'Password changed successfully!', false);
+        setTimeout(() => {
+          window.location.href = 'admin-dashboard.html';
+        }, 3000);
+      } else {
+        showMessage(changeData.error || 'Failed to change password');
+      }
+    } catch (error) {
+      showMessage('Network error: ' + error.message);
+    }
+  }
+  
+  // Allow Enter key to submit
+  document.getElementById('setupPassword')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') setupAdmin();
+  });
+  document.getElementById('setupConfirm')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') setupAdmin();
+  });
+  document.getElementById('currentPassword')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') resetAdmin();
+  });
+  document.getElementById('newPassword')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') resetAdmin();
+  });
+  document.getElementById('confirmPassword')?.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') resetAdmin();
+  });
+  </script>
+</body>
+</html>

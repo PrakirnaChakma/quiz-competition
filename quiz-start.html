@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Start Quiz - RGHS Refiners</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#8a2be2">
+  <link href="images/RGHS_Refiners_Logo_favicon.png" rel="shortcut icon" type="image/x-icon"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/toast.js"></script>
+  <style>
+    .welcome-container {
+      max-width: 800px;
+      margin: 60px auto;
+      padding: 40px;
+      background: var(--card-bg);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      text-align: center;
+      animation: fadeInUp 0.5s ease;
+    }
+    
+    .welcome-image {
+      max-width: 100%;
+      max-height: 400px;
+      border-radius: var(--radius-md);
+      margin-bottom: 30px;
+      border: 2px solid rgba(138, 43, 226, 0.3);
+    }
+    
+    .welcome-message {
+      font-size: 1.1rem;
+      line-height: 1.8;
+      color: var(--muted-text);
+      margin: 30px 0;
+      white-space: pre-wrap;
+    }
+    
+    .start-btn {
+      padding: 18px 50px;
+      font-size: 1.2rem;
+      font-weight: 600;
+      border-radius: var(--radius-full);
+      border: none;
+      cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent-light));
+      color: white;
+      box-shadow: var(--shadow-accent);
+      transition: all var(--transition-normal);
+      margin-top: 20px;
+    }
+    
+    .start-btn:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 35px rgba(138, 43, 226, 0.6);
+    }
+    
+    .quiz-info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 15px;
+      margin: 30px 0;
+    }
+    
+    .info-card {
+      padding: 15px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(138, 43, 226, 0.2);
+    }
+    
+    .info-card .label {
+      font-size: 0.85rem;
+      color: var(--muted-text);
+      margin-bottom: 5px;
+    }
+    
+    .info-card .value {
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: var(--accent-light);
+    }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="app-header">
+  <a href="https://tinyurl.com/rghsrefiners" target="_blank" rel="noopener" class="logo">
+    <img src="images/RGHS_Refiners_Logo_Allrounder.png" alt="RGHS Refiners Logo">
+    <span>RGHS Refiners</span>
+  </a>
+</header>
+
+<main class="main-wrap">
+  <div class="welcome-container" id="welcomeContainer">
+    <h1 style="margin-bottom: 20px;">Loading Quiz...</h1>
+    <div class="loading-spinner" style="margin: 40px auto;"></div>
+  </div>
+</main>
+
+<script>
+async function loadWelcomeScreen() {
+  try {
+    // Get token from URL or sessionStorage
+    let token = new URLSearchParams(window.location.search).get("token");
+    if (!token) {
+      token = sessionStorage.getItem("token");
+    }
+    
+    if (!token) {
+      throw new Error("No access token found. Please use the quiz link provided to you.");
+    }
+    
+    // Save token
+    sessionStorage.setItem("token", token);
+    
+    // Fetch event details
+    const response = await fetch(`/.netlify/functions/getQuizWelcome?token=${token}`);
+    
+    if (!response.ok) {
+      throw new Error("Failed to load quiz details");
+    }
+    
+    const data = await response.json();
+    
+    // Render welcome screen
+    const container = document.getElementById('welcomeContainer');
+    
+    let html = `
+      <h1 style="margin-bottom: 10px; color: var(--accent-light);">Welcome to the Quiz!</h1>
+      <p style="color: var(--muted-text); margin-bottom: 30px;">${data.eventName || 'Quiz'}</p>
+    `;
+    
+    // Add welcome image if present
+    if (data.welcomeImage && data.welcomeImage.trim()) {
+      html += `<img src="${data.welcomeImage}" class="welcome-image" alt="Welcome">`;
+    }
+    
+    // Add welcome message if present
+    if (data.welcomeMessage && data.welcomeMessage.trim()) {
+      html += `<div class="welcome-message">${data.welcomeMessage}</div>`;
+    } else if (data.instructions && data.instructions.trim()) {
+      html += `<div class="welcome-message">${data.instructions}</div>`;
+    }
+    
+    // Add quiz info
+    html += `
+      <div class="quiz-info">
+        <div class="info-card">
+          <div class="label">Duration</div>
+          <div class="value">${data.duration || 30} min</div>
+        </div>
+        <div class="info-card">
+          <div class="label">Questions</div>
+          <div class="value">${data.questionCount || '?'}</div>
+        </div>
+      </div>
+      
+      <button class="start-btn" onclick="startQuiz()">🚀 Start Quiz</button>
+      
+      <p style="color: var(--muted-text); font-size: 0.9rem; margin-top: 30px;">
+        ⚠️ Once started, you cannot pause the quiz. Make sure you have a stable internet connection.
+      </p>
+    `;
+    
+    container.innerHTML = html;
+    
+  } catch (error) {
+    console.error('Welcome screen error:', error);
+    
+    if (window.Toast) {
+      Toast.error(error.message, 'Error Loading Quiz');
+    }
+    
+    document.getElementById('welcomeContainer').innerHTML = `
+      <h2 style="color: var(--danger);">Failed to Load Quiz</h2>
+      <p style="color: var(--muted-text); margin: 20px 0;">${error.message}</p>
+      <button class="btn btn-primary" onclick="location.reload()">Retry</button>
+    `;
+  }
+}
+
+function startQuiz() {
+  // Redirect to quiz.html with token
+  const token = sessionStorage.getItem("token");
+  window.location.href = `quiz.html?token=${token}`;
+}
+
+// Load welcome screen on page load
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', loadWelcomeScreen);
+} else {
+  loadWelcomeScreen();
+}
+</script>
+
+</body>
+</html>
