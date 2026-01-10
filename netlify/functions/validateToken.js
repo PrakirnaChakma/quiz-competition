@@ -1,3 +1,4 @@
+// netlify/functions/validateToken.js
 const admin = require("firebase-admin");
 
 try {
@@ -46,6 +47,17 @@ exports.handler = async (event) => {
       return { statusCode: 403, body: "Token already used" };
     }
 
+    // Check if event is active
+    const eventDoc = await db.collection("events").doc(data.eventId).get();
+    if (!eventDoc.exists) {
+      return { statusCode: 404, body: "Event not found" };
+    }
+
+    const eventData = eventDoc.data();
+    if (!eventData.isActive) {
+      return { statusCode: 403, body: "Event is not active" };
+    }
+
     await doc.ref.update({
       used: true,
       startedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -53,7 +65,11 @@ exports.handler = async (event) => {
 
     return {
       statusCode: 200,
-      body: JSON.stringify({ email: data.email }),
+      body: JSON.stringify({ 
+        email: data.email || "", 
+        eventId: data.eventId,
+        eventName: eventData.name 
+      }),
     };
 
   } catch (err) {
