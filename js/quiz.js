@@ -1,14 +1,23 @@
+// Quiz System JavaScript
 let quizData = [];
 let answers = {};
 let submitted = false;
 let autoSaveTimeout = null;
 
-// ---------- LOADING UTILITIES ----------
-
-function showLoader(message = 'Loading...') {
-  // Remove any existing loader first
-  hideLoader();
+// Add this function to help debug
+function debugLog(message, data = null) {
+  console.log(`[Quiz Debug] ${message}`, data || '');
   
+  // Also log to a debug div if it exists
+  const debugDiv = document.getElementById('debug-info');
+  if (debugDiv) {
+    debugDiv.innerHTML += `<div>${message} ${data ? JSON.stringify(data) : ''}</div>`;
+  }
+}
+
+// ==================== LOADING UTILITIES ====================
+function showLoader(message = 'Loading...') {
+  hideLoader();
   const loader = document.createElement('div');
   loader.id = 'app-loader';
   loader.className = 'spinner-overlay';
@@ -26,39 +35,27 @@ function hideLoader() {
   const loader = document.getElementById('app-loader');
   if (loader) {
     loader.style.opacity = '0';
-    setTimeout(() => {
-      if (loader.parentNode) {
-        loader.parentNode.removeChild(loader);
-      }
-    }, 200);
+    setTimeout(() => loader.remove(), 200);
   }
 }
-
-// ---------- SKELETON LOADING ----------
 
 function showSkeletons(count = 3) {
   const container = document.getElementById('quiz-container');
   if (!container) return;
   
-  container.innerHTML = '';
-
-  for (let i = 0; i < count; i++) {
-    const skeleton = document.createElement('div');
-    skeleton.className = 'skeleton-card';
-    skeleton.innerHTML = `
+  container.innerHTML = Array(count).fill(0).map(() => `
+    <div class="skeleton-card">
       <div class="skeleton skeleton-title"></div>
       <div class="skeleton skeleton-image"></div>
       <div class="skeleton skeleton-option"></div>
       <div class="skeleton skeleton-option"></div>
       <div class="skeleton skeleton-option"></div>
       <div class="skeleton skeleton-option"></div>
-    `;
-    container.appendChild(skeleton);
-  }
+    </div>
+  `).join('');
 }
 
-// ---------- AUTO-SAVE FUNCTIONALITY ----------
-
+// ==================== AUTO-SAVE ====================
 const AutoSave = {
   indicator: null,
   
@@ -88,42 +85,25 @@ const AutoSave = {
     if (icon) icon.classList.toggle('spinning', status === 'saving');
 
     if (status !== 'saving') {
-      setTimeout(() => {
-        this.indicator.classList.remove('show');
-      }, 2000);
-    }
-  },
-
-  hide() {
-    if (this.indicator) {
-      this.indicator.classList.remove('show');
+      setTimeout(() => this.indicator.classList.remove('show'), 2000);
     }
   }
 };
 
 function scheduleAutoSave() {
-  if (autoSaveTimeout) {
-    clearTimeout(autoSaveTimeout);
-  }
-
+  if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
   AutoSave.show('saving', 'Saving...');
 
   autoSaveTimeout = setTimeout(() => {
-    saveAnswersLocally();
-    AutoSave.show('saved', 'Auto-saved');
+    try {
+      sessionStorage.setItem('quiz_answers_draft', JSON.stringify(answers));
+      sessionStorage.setItem('quiz_answers_timestamp', Date.now().toString());
+      AutoSave.show('saved', 'Auto-saved');
+    } catch (err) {
+      console.error('Auto-save failed:', err);
+      AutoSave.show('error', 'Save failed');
+    }
   }, 1000);
-}
-
-function saveAnswersLocally() {
-  try {
-    sessionStorage.setItem('quiz_answers_draft', JSON.stringify(answers));
-    sessionStorage.setItem('quiz_answers_timestamp', Date.now().toString());
-    return true;
-  } catch (err) {
-    console.error('Auto-save failed:', err);
-    AutoSave.show('error', 'Save failed');
-    return false;
-  }
 }
 
 function loadSavedAnswers() {
@@ -134,16 +114,13 @@ function loadSavedAnswers() {
       const timestamp = sessionStorage.getItem('quiz_answers_timestamp');
       
       if (timestamp) {
-        const savedTime = new Date(parseInt(timestamp));
-        const minutesAgo = Math.floor((Date.now() - savedTime) / 60000);
+        const minutesAgo = Math.floor((Date.now() - parseInt(timestamp)) / 60000);
         
         if (minutesAgo < 60) {
-          if (window.Toast) {
-            Toast.info(
-              `Restored ${Object.keys(savedAnswers).length} saved answers from ${minutesAgo} minutes ago`,
-              'Progress Restored'
-            );
-          }
+          Toast?.info(
+            `Restored ${Object.keys(savedAnswers).length} saved answers from ${minutesAgo} minutes ago`,
+            'Progress Restored'
+          );
           return savedAnswers;
         }
       }
@@ -154,8 +131,7 @@ function loadSavedAnswers() {
   return {};
 }
 
-// ---------- HELPERS ----------
-
+// ==================== UTILITIES ====================
 function shuffleArray(arr) {
   return arr
     .map(v => ({ v, sort: Math.random() }))
@@ -163,63 +139,84 @@ function shuffleArray(arr) {
     .map(({ v }) => v);
 }
 
-// ---------- LOAD QUESTIONS ----------
-
+// ==================== LOAD QUESTIONS ====================
 async function loadQuestionsFromServer() {
   try {
+    // Check if already submitted
     if (sessionStorage.getItem("quizSubmitted") === "true") {
       document.body.innerHTML = `
         <div style="text-align: center; padding: 60px 20px;">
-          <h2>You have already submitted the quiz. কুইজটি ইতিমধ্যে সাবমিট হয়েছে।</h2>
+          <h2>Quiz Already Submitted</h2>
           <p style="color: var(--muted-text); margin-top: 12px;">
-            Please check your email for results or keep an eye on our Facebook page. Additionally contact the administrator through our website. বিস্তারিত দেখতে ওয়েবসাইট চেক করো।
+            Check/Wait for results.
           </p>
         </div>
       `;
       return;
     }
 
+    // Show loading skeletons
     showSkeletons(5);
 
-    const res = await fetch("/.netlify/functions/getQuestions");
+    // Get token from sessionStorage or URL
+    let token = sessionStorage.getItem("token");
+    if (!token) {
+      const urlParams = new URLSearchParams(window.location.search);
+      token = urlParams.get("token");
+      if (token) sessionStorage.setItem("token", token);
+    }
+
+    if (!token) {
+      throw new Error("No token found. Please access quiz through provided link.");
+    }
+
+    console.log("Fetching questions with token:", token);
+
+    // Fetch questions from server
+    const res = await fetch(`/.netlify/functions/getQuestions?token=${token}`);
     
     if (!res.ok) {
-      throw new Error("Failed to fetch questions");
+      const errorText = await res.text();
+      console.error("Server response:", errorText);
+      throw new Error(`Failed to fetch questions: ${res.status}`);
     }
 
     const data = await res.json();
-    quizData = shuffleArray(data.questions || []);
+    console.log("Received data:", data);
 
-    if (!quizData.length) {
-      if (window.Toast) {
-        Toast.error("No questions are currently available.", "No Questions");
-      }
-      const container = document.getElementById('quiz-container');
-      if (container) {
-        container.innerHTML = `
-          <div style="text-align: center; padding: 40px 20px;">
-            <p style="font-size: 1.2rem;">No questions available.</p>
-          </div>
-        `;
-      }
-      return;
+    // Check if we got questions
+    if (!data.questions || data.questions.length === 0) {
+      throw new Error("No questions available for this quiz.");
     }
 
+    quizData = shuffleArray(data.questions);
+
+    // Load saved answers if any
     const savedAnswers = loadSavedAnswers();
     if (Object.keys(savedAnswers).length > 0) {
       answers = savedAnswers;
     }
 
+    // Update instructions if provided
+    if (data.instructions) {
+      const instrContainer = document.querySelector('.instructions-card');
+      if (instrContainer) {
+        instrContainer.innerHTML = '<strong>📋 Instructions:</strong> ' + data.instructions;
+      }
+    }
+
+    // Render questions
     renderAllQuestions();
     
     if (window.Toast) {
-      Toast.success(`Loaded ${quizData.length} questions successfully`, 'Quiz Ready');
+      Toast.success(`Loaded ${quizData.length} questions`, 'Ready');
     }
 
   } catch (err) {
     console.error('Load error:', err);
+    
     if (window.Toast) {
-      Toast.error('Failed to load quiz questions. Please refresh the page.', 'Loading Failed');
+      Toast.error('Failed to load quiz: ' + err.message, 'Error');
     }
     
     const container = document.getElementById('quiz-container');
@@ -227,6 +224,10 @@ async function loadQuestionsFromServer() {
       container.innerHTML = `
         <div style="text-align: center; padding: 40px 20px;">
           <p style="font-size: 1.2rem; color: var(--danger);">Failed to load quiz</p>
+          <p style="color: var(--muted-text); margin: 10px 0;">${err.message}</p>
+          <p style="color: var(--muted-text); font-size: 0.9rem; margin: 20px 0;">
+            Make sure you're using a valid quiz link.
+          </p>
           <button onclick="location.reload()" class="btn btn-primary" style="margin-top: 20px;">
             Retry
           </button>
@@ -236,8 +237,7 @@ async function loadQuestionsFromServer() {
   }
 }
 
-// ---------- RENDER ----------
-
+// ==================== RENDER ====================
 function renderAllQuestions() {
   const container = document.getElementById("quiz-container");
   if (!container) return;
@@ -250,16 +250,24 @@ function renderAllQuestions() {
     qCard.className = "question-card";
     qCard.dataset.questionId = q.id;
 
+    // Track question view
+    if (window.trackQuestionView) {
+    window.trackQuestionView(q.id);
+  }
+
+    // Badge
     const badge = document.createElement("span");
     badge.className = "question-badge unanswered";
     badge.dataset.qid = q.id;
     badge.innerText = "Unanswered";
     qCard.appendChild(badge);
 
+    // Title
     const title = document.createElement("h3");
     title.innerText = `Q${index + 1}. ${q.question}`;
     qCard.appendChild(title);
 
+    // Image
     if (q.image) {
       const img = document.createElement("img");
       img.src = q.image;
@@ -268,41 +276,75 @@ function renderAllQuestions() {
       img.loading = "lazy";
       qCard.appendChild(img);
     }
-
+    // Options - UPDATED to support option images
     const shuffledOptions = shuffleArray(
-      q.options.map((opt, i) => ({ text: opt, originalIndex: i }))
-    );
+   q.options.map((opt, i) => ({ 
+    text: opt.text || opt, 
+    image: opt.image || '',
+    originalIndex: i 
+   }
+  ))
+  );
 
     const optionsDiv = document.createElement("div");
     optionsDiv.className = "options-list";
 
     shuffledOptions.forEach(optObj => {
-      const label = document.createElement("label");
-      label.className = "option-label";
+    const label = document.createElement("label");
+    label.className = "option-label";
+    label.style.flexDirection = "column";
+    label.style.alignItems = "flex-start";
 
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = q.id;
-      input.value = optObj.originalIndex;
-      
-      if (answers[q.id] === optObj.originalIndex) {
-        input.checked = true;
-      }
+    const radioContainer = document.createElement("div");
+    radioContainer.style.display = "flex";
+    radioContainer.style.alignItems = "center";
+    radioContainer.style.gap = "10px";
+    radioContainer.style.width = "100%";
 
-      input.onclick = () => {
-        answers[q.id] = optObj.originalIndex;
-        updateProgress();
-        markAnswered(q.id);
-        scheduleAutoSave();
-      };
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = q.id;
+    input.value = optObj.originalIndex;
+  
+    if (answers[q.id] === optObj.originalIndex) {
+      input.checked = true;
+    }
 
-      label.appendChild(input);
-      const span = document.createElement("span");
-      span.innerText = optObj.text;
-      label.appendChild(span);
+    input.onclick = () => {
+      answers[q.id] = optObj.originalIndex;
+      updateProgress();
+      markAnswered(q.id);
+      scheduleAutoSave();
+      // Track answer for anti-cheat
+      if (window.trackQuestionAnswer) {
+     window.trackQuestionAnswer(q.id, optObj.originalIndex);
+    }
+  };
 
-      optionsDiv.appendChild(label);
-    });
+    const span = document.createElement("span");
+    span.innerText = optObj.text;
+    span.style.flex = "1";
+
+    radioContainer.appendChild(input);
+    radioContainer.appendChild(span);
+    label.appendChild(radioContainer);
+
+    // Add image if present
+    if (optObj.image && optObj.image.trim()) {
+      const optImg = document.createElement("img");
+      optImg.src = optObj.image;
+      optImg.alt = "Option image";
+      optImg.style.maxWidth = "100%";
+      optImg.style.maxHeight = "200px";
+      optImg.style.marginTop = "10px";
+      optImg.style.borderRadius = "var(--radius-sm)";
+      optImg.style.border = "1px solid rgba(138, 43, 226, 0.2)";
+      optImg.loading = "lazy";
+      label.appendChild(optImg);
+    }
+
+    optionsDiv.appendChild(label);
+  });
 
     qCard.appendChild(optionsDiv);
     container.appendChild(qCard);
@@ -312,8 +354,7 @@ function renderAllQuestions() {
   Object.keys(answers).forEach(qid => markAnswered(qid));
 }
 
-// ---------- PROGRESS & BADGES ----------
-
+// ==================== PROGRESS ====================
 function updateProgress() {
   const answered = Object.keys(answers).length;
   const progressEl = document.getElementById("progress");
@@ -330,13 +371,12 @@ function markAnswered(qid) {
   badge.innerText = "Answered";
 }
 
-// ---------- MODAL ----------
-
+// ==================== MODAL ====================
 function openConfirmModal() {
   const unanswered = quizData.length - Object.keys(answers).length;
   
-  if (unanswered > 0 && window.Toast) {
-    Toast.warning(
+  if (unanswered > 0) {
+    Toast?.warning(
       `You have ${unanswered} unanswered question(s). You can still submit.`,
       'Incomplete Quiz'
     );
@@ -357,20 +397,14 @@ function closeConfirmModal() {
   }
 }
 
-// ---------- SUBMIT (FIXED) ----------
-
+// ==================== SUBMIT ====================
 async function submitQuiz(auto = false) {
-  if (submitted) {
-    console.log('Already submitted, skipping...');
-    return;
-  }
+  if (submitted) return;
   
-  console.log('Starting quiz submission...');
   submitted = true;
-
   const loader = showLoader('Submitting your quiz...');
 
-  // Disable all inputs immediately
+  // Disable all inputs
   document.querySelectorAll("input, button").forEach(el => el.disabled = true);
 
   const token = sessionStorage.getItem("token");
@@ -383,8 +417,6 @@ async function submitQuiz(auto = false) {
     autoSubmitted: auto
   };
 
-  console.log('Payload:', { token, answerCount: Object.keys(answers).length, auto });
-
   try {
     const res = await fetch("/.netlify/functions/submitQuiz", {
       method: "POST",
@@ -392,15 +424,9 @@ async function submitQuiz(auto = false) {
       body: JSON.stringify(payload)
     });
 
-    console.log('Response status:', res.status);
-
     if (res.status === 403) {
       hideLoader();
-      if (window.Toast) {
-        Toast.error('This quiz has already been submitted.', 'Already Submitted');
-      } else {
-        alert('This quiz has already been submitted.');
-      }
+      Toast?.error('This quiz has already been submitted.', 'Already Submitted');
       return;
     }
 
@@ -409,11 +435,8 @@ async function submitQuiz(auto = false) {
     }
 
     const data = await res.json();
-    console.log('Response data:', data);
     
     if (data.success) {
-      console.log('Submission successful, setting session storage...');
-      
       // Set session storage
       sessionStorage.setItem("quizSubmitted", "true");
       sessionStorage.setItem("answersSnapshot", JSON.stringify(answers));
@@ -422,39 +445,25 @@ async function submitQuiz(auto = false) {
       sessionStorage.removeItem('quiz_answers_draft');
       sessionStorage.removeItem('quiz_answers_timestamp');
       
-      console.log('Session storage set, preparing redirect...');
-      
-      // Hide loader
       hideLoader();
+      Toast?.success('Quiz submitted successfully!', 'Submission Complete');
       
-      // Show success toast
-      if (window.Toast) {
-        Toast.success('Your quiz has been submitted successfully!', 'Submission Complete');
-      }
-      
-      // Redirect after short delay
-      console.log('Redirecting to submitted.html in o.5 second...');
+      // Redirect
       setTimeout(() => {
-        console.log('Executing redirect now...');
         window.location.href = "./submitted.html";
       }, 500);
-      
     } else {
-      throw new Error('Submission failed: success was false');
+      throw new Error('Submission failed');
     }
     
   } catch (err) {
     console.error('Submit error:', err);
     hideLoader();
     
-    if (window.Toast) {
-      Toast.error(
-        'Failed to submit your quiz. Please check your connection and try again.',
-        'Submission Failed'
-      );
-    } else {
-      alert('Failed to submit quiz. Please try again.');
-    }
+    Toast?.error(
+      'Failed to submit. Please check your connection and try again.',
+      'Submission Failed'
+    );
     
     // Re-enable inputs on error
     document.querySelectorAll("input, button").forEach(el => el.disabled = false);
@@ -462,11 +471,8 @@ async function submitQuiz(auto = false) {
   }
 }
 
-// ---------- INITIALIZATION ----------
-
+// ==================== INITIALIZATION ====================
 function initializeQuiz() {
-  console.log('Initializing quiz...');
-  
   loadQuestionsFromServer();
   wireFloatingControls();
   setupModalHandlers();
@@ -486,27 +492,12 @@ function setupModalHandlers() {
   const confirmBtn = document.getElementById("modal-confirm");
   const backdrop = document.getElementById("modal-backdrop");
 
-  if (cancelBtn) {
-    cancelBtn.onclick = () => {
-      console.log('Cancel clicked');
-      closeConfirmModal();
-    };
-  }
-  
-  if (backdrop) {
-    backdrop.onclick = () => {
-      console.log('Backdrop clicked');
-      closeConfirmModal();
-    };
-  }
-
-  if (confirmBtn) {
-    confirmBtn.onclick = async () => {
-      console.log('Confirm clicked');
-      closeConfirmModal();
-      await submitQuiz(false);
-    };
-  }
+  if (cancelBtn) cancelBtn.onclick = closeConfirmModal;
+  if (backdrop) backdrop.onclick = closeConfirmModal;
+  if (confirmBtn) confirmBtn.onclick = async () => {
+    closeConfirmModal();
+    await submitQuiz(false);
+  };
 }
 
 function wireFloatingControls() {
@@ -514,6 +505,7 @@ function wireFloatingControls() {
   const floatSubmit = document.getElementById("floating-submit");
   const originalSubmit = document.getElementById("original-submit");
 
+  // Sync timer
   setInterval(() => {
     const mainTimer = document.getElementById("timer");
     if (mainTimer && floatTimer) {
@@ -522,23 +514,18 @@ function wireFloatingControls() {
   }, 400);
 
   if (floatSubmit) {
-    floatSubmit.addEventListener("click", () => {
-      console.log('Floating submit clicked');
-      openConfirmModal();
-    });
+    floatSubmit.addEventListener("click", openConfirmModal);
   }
 
   if (originalSubmit) {
     originalSubmit.addEventListener("click", (e) => {
       e.preventDefault();
-      console.log('Original submit clicked');
       openConfirmModal();
     });
   }
 }
 
-// ---------- START ----------
-
+// ==================== START ====================
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initializeQuiz);
 } else {
