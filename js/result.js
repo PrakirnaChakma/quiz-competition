@@ -44,6 +44,52 @@ async function loadResult() {
 
     const data = await res.json();
 
+    // CHECK if results are hidden
+  if (data.resultsHidden) {
+    const details = document.getElementById("result-details");
+    const scoreBox = document.getElementById("score-box");
+    
+    if (scoreBox) {
+      scoreBox.style.display = "none";
+    }
+  
+    if (details) {
+      let html = `
+        <div style="text-align: center; padding: 40px 20px;">
+          <div style="font-size: 3rem; margin-bottom: 20px;">🔒</div>
+          <h2 style="color: var(--accent-light); margin-bottom: 20px;">Results Not Yet Available</h2>
+      `;
+      
+      // Add custom image if present
+      if (data.image && data.image.trim()) {
+        html += `
+          <img src="${data.image}" 
+              style="max-width: 100%; max-height: 300px; border-radius: var(--radius-md); margin: 20px 0; border: 2px solid rgba(138, 43, 226, 0.3);" 
+              alt="Results Hidden">
+        `;
+      }
+    
+      // Add custom message
+      html += `
+          <p style="font-size: 1.1rem; line-height: 1.8; color: var(--muted-text); margin: 20px 0; white-space: pre-wrap;">
+            ${data.message}
+          </p>
+
+          <div style="margin-top: 40px; padding: 20px; background: rgba(138, 43, 226, 0.05); border-radius: var(--radius-md); border: 1px solid rgba(138, 43, 226, 0.2);">
+            <p style="margin: 0; color: var(--muted-text);">
+              <strong>Event:</strong> ${data.eventName || 'Quiz'}<br>
+              Your submission has been recorded successfully.
+            </p>
+          </div>
+        </div>
+      `;
+    
+      details.innerHTML = html;
+    }
+    
+    return; // Stop further execution
+  }
+
     // Animate score reveal
     revealScore(data.score, data.maxScore);
 
@@ -107,6 +153,7 @@ function revealScore(score, maxScore) {
   }, stepDuration);
 }
 
+// In renderDetailedResults function, update the question display:
 function renderDetailedResults(data) {
   const details = document.getElementById("result-details");
   if (!details) return;
@@ -114,18 +161,15 @@ function renderDetailedResults(data) {
   details.innerHTML = "";
   details.classList.add('page-transition');
 
-  // Get answers snapshot from sessionStorage
-  const answersSnapshot = JSON.parse(sessionStorage.getItem("answersSnapshot") || "{}");
-
   data.questions.forEach((q, index) => {
-    const userAnswer = data.answers ? data.answers[q.id] : answersSnapshot[q.id];
-    const correct = q.correctIndex;
-    const isAnswered = userAnswer !== undefined;
-    const isCorrect = data.detailedResults ? 
-      !!data.detailedResults[q.id] : 
-      (userAnswer === correct);
+    const userAnswer = data.answers ? data.answers[q.id] : undefined;
+    const isCorrect = data.detailedResults ? data.detailedResults[q.id] : false;
+    
+    // Use optionsWithImages if available, otherwise use regular options
+    const options = q.optionsWithImages || q.options.map((text, idx) => ({ text, image: "" }));
+    const userAnswerText = userAnswer !== undefined ? options[userAnswer]?.text : "Not answered";
+    const correctAnswerText = options[q.correctIndex]?.text;
 
-    // Wrapper
     const item = document.createElement("div");
     item.className = "result-question";
     item.style.animation = `fadeInUp 0.4s ease ${index * 0.05}s both`;
@@ -138,15 +182,15 @@ function renderDetailedResults(data) {
     title.innerText = `Q${index + 1}. ${q.question}`;
     header.appendChild(title);
 
-    // Badge (Answered/Unanswered)
+    // Badge
     const badge = document.createElement("span");
-    badge.className = "question-badge " + (isAnswered ? "answered" : "unanswered");
-    badge.innerText = isAnswered ? "Answered" : "Unanswered";
+    badge.className = "question-badge " + (userAnswer !== undefined ? "answered" : "unanswered");
+    badge.innerText = userAnswer !== undefined ? "Answered" : "Unanswered";
     header.appendChild(badge);
 
     item.appendChild(header);
 
-    // Image if any
+    // Question image if any
     if (q.image) {
       const img = document.createElement("img");
       img.src = q.image;
@@ -156,31 +200,74 @@ function renderDetailedResults(data) {
       item.appendChild(img);
     }
 
-    // User and correct answers
-    const ua = document.createElement("p");
-    ua.innerHTML = `<strong>Your answer:</strong> ${
-      isAnswered ? (q.options[userAnswer] || "Unknown") : "Not answered"
-    }`;
-    item.appendChild(ua);
+    // Options display
+    const optionsDiv = document.createElement("div");
+    optionsDiv.className = "options-list";
+    optionsDiv.style.marginTop = "10px";
+    
+    options.forEach((opt, optIndex) => {
+      const isUserChoice = optIndex === userAnswer;
+      const isCorrectChoice = optIndex === q.correctIndex;
+      
+      const optionDiv = document.createElement("div");
+      optionDiv.className = "option-label";
+      optionDiv.style.background = isCorrectChoice ? 'rgba(76, 175, 80, 0.1)' : 
+                                  isUserChoice ? 'rgba(244, 67, 54, 0.1)' : 
+                                  'rgba(255, 255, 255, 0.03)';
+      optionDiv.style.borderColor = isCorrectChoice ? 'rgba(76, 175, 80, 0.3)' : 
+                                   isUserChoice ? 'rgba(244, 67, 54, 0.3)' : 
+                                   'rgba(255, 255, 255, 0.08)';
+      
+      let prefix = "";
+      if (isCorrectChoice) prefix = "✓ ";
+      if (isUserChoice && !isCorrectChoice) prefix = "✗ ";
+      
+      optionDiv.innerHTML = `
+        <span style="flex: 1;">${prefix}${opt.text}</span>
+      `;
+      
+      if (opt.image) {
+        const optImg = document.createElement("img");
+        optImg.src = opt.image;
+        optImg.style.maxWidth = "150px";
+        optImg.style.maxHeight = "100px";
+        optImg.style.borderRadius = "var(--radius-sm)";
+        optImg.style.marginTop = "5px";
+        optionDiv.appendChild(optImg);
+      }
+      
+      optionsDiv.appendChild(optionDiv);
+    });
+    
+    item.appendChild(optionsDiv);
 
-    const ca = document.createElement("p");
-    ca.innerHTML = `<strong>Correct answer:</strong> ${q.options[correct]}`;
-    item.appendChild(ca);
-
-    const status = document.createElement("p");
+    // Status message
+    const status = document.createElement("div");
     status.className = isCorrect ? "correct" : "wrong";
-    status.innerHTML = isCorrect ? 
-      "✅ Correct" : 
-      (isAnswered ? "❌ Wrong" : "⚠️ Not answered");
+    status.style.marginTop = "10px";
+    status.style.padding = "8px 12px";
+    status.style.borderRadius = "var(--radius-sm)";
+    status.style.background = isCorrect ? 'rgba(76, 175, 80, 0.1)' : 'rgba(244, 67, 54, 0.1)';
+    status.style.border = `1px solid ${isCorrect ? 'rgba(76, 175, 80, 0.3)' : 'rgba(244, 67, 54, 0.3)'}`;
+    
+    if (userAnswer === undefined) {
+      status.innerHTML = "⚠️ Not answered";
+    } else if (isCorrect) {
+      status.innerHTML = "✅ Correct";
+    } else {
+      status.innerHTML = `❌ Wrong. You chose: <strong>${userAnswerText}</strong>`;
+    }
+    
     item.appendChild(status);
 
-    // Marks info if available
-    if (q.marks && q.marks > 1) {
-      const marksInfo = document.createElement("p");
-      marksInfo.style.fontSize = "0.9rem";
-      marksInfo.style.color = "var(--muted-text)";
-      marksInfo.innerText = `Worth ${q.marks} marks`;
-      item.appendChild(marksInfo);
+    // Correct answer (if wrong)
+    if (!isCorrect && userAnswer !== undefined) {
+      const correct = document.createElement("div");
+      correct.className = "correct";
+      correct.style.marginTop = "5px";
+      correct.style.fontSize = "0.9rem";
+      correct.innerHTML = `Correct answer: <strong>${correctAnswerText}</strong>`;
+      item.appendChild(correct);
     }
 
     details.appendChild(item);
