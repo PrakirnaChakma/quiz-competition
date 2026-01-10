@@ -30,16 +30,6 @@
 
 <!-- INSTRUCTIONS -->
 <div class="instructions-card">
-  <strong>📋 Instructions:</strong>
-  <ul>
-    <li>নিজের সর্বোচ্চ দিয়ে চেষ্টা করো</li>
-    <li>মোট সময় ৩০ মিনিট</li>
-    <li>এই লিঙ্ক দিয়ে কেবল একবার সাবমিট করা যাবে!</li>
-    <li>পদার্থবিজ্ঞান থেকে ৮ টি, উচ্চতর গনিত থেকে ৮ টি, রসায়ন থকে ৮ টি, জীববিজ্ঞান থেকে ৬ টি করে মোট ৩০ টি প্রশ্ন আছে।</li>
-    <li>প্রতিটি প্রশ্নের মান ১। প্রতিটি প্রশ্ন সেট ভিন্ন</li>
-    <li style="color: deeppink;">⚠সাবধান!⚠ তোমার সবকিছু পর্যবেক্ষণ করা হচ্ছে! কোনো প্রকার কপি, ট্যাব পরিবর্তন, রিফ্রেশ; এমনকি ক্যামেরাও পর্যবেক্ষণ করা হচ্ছে!</li>
-    <li>সময়ের মধ্যে সাবমিট করতে না পারলে অটো-সাবমিট হবে</li>
-  </ul>
 </div>
 
 <!-- MAIN QUIZ -->
@@ -51,14 +41,14 @@
   <!-- DESKTOP SUBMIT -->
   <div class="submit-area">
     <button class="submit-btn original-submit" id="original-submit">
-      Submit Quiz/ সাবমিট কুইজ
+      Submit Quiz
     </button>
   </div>
 </main>
 
 <!-- FLOATING CONTROLS (MOBILE ONLY) -->
 <div id="floating-controls">
-  <div id="floating-timer">30:00</div>
+  <div id="floating-timer"></div>
   <button id="floating-submit">Submit Quiz</button>
 </div>
 
@@ -75,8 +65,7 @@
   </div>
 </div>
 
-<!-- SCRIPTS - Load in correct order -->
-<!-- Toast is already loaded in <head> -->
+<!-- SCRIPTS -->
 <script src="js/antiCheat.js"></script>
 <script src="js/timer.js"></script>
 <script src="js/quiz.js"></script>
@@ -84,7 +73,25 @@
 <script>
   // Initialize after DOM is ready
   window.addEventListener('DOMContentLoaded', () => {
-    console.log('DOM loaded, initializing...');
+    // Check if token exists
+    const token = sessionStorage.getItem("token") || 
+                  new URLSearchParams(window.location.search).get("token");
+    
+    if (!token) {
+      document.body.innerHTML = `
+        <div style="text-align: center; padding: 100px 20px;">
+          <h2 style="color: var(--danger);">Access Denied</h2>
+          <p>Please use the quiz link provided to you.</p>
+          <p>If you believe this is an error, contact the administrator.</p>
+        </div>
+      `;
+      return;
+    }
+    
+    // Save token to sessionStorage if from URL
+    if (!sessionStorage.getItem("token")) {
+      sessionStorage.setItem("token", token);
+    }
     
     // Start anti-cheat (will prompt user to click for fullscreen)
     if (typeof enforceFullscreen === 'function') {
@@ -97,13 +104,6 @@
     }
   });
 </script>
-
-<!-- Fade out animation for loader -->
-<style>
-@keyframes fadeOut {
-  to { opacity: 0; }
-}
-</style>
 
 </body>
 </html>
