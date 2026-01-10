@@ -1,3 +1,4 @@
+// js/init.js
 const params = new URLSearchParams(window.location.search);
 const token = params.get("token");
 
@@ -13,7 +14,7 @@ fetch(`/.netlify/functions/validateToken?token=${token}`)
   .then(data => {
     sessionStorage.setItem("email", data.email);
     sessionStorage.setItem("token", token);
-    window.location.href = "/quiz.html";
+    window.location.href = `/quiz-start.html?token=${token}`;
   })
   .catch(err => {
     console.error(err);
