@@ -2,101 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Admin Dashboard - RGHS Refiners</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#8a2be2">
-  <link href="images/RGHS_Refiners_Logo_favicon.png" rel="shortcut icon" type="image/x-icon"/>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/admin.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131513'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='800' text-anchor='middle' fill='white'%3EE%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Newsreader:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/common.js"></script>
+  <title>Admin - Edu Refiners</title>
 </head>
 <body>
-
-<!-- HEADER -->
-<header class="app-header">
-  <a href="https://tinyurl.com/rghsrefiners" target="_blank" rel="noopener" class="logo">
-    <img src="images/RGHS_Refiners_Logo_Allrounder.png" alt="RGHS Refiners Logo">
-    <span>RGHS Refiners</span>
-  </a>
-</header>
-
-<!-- ADMIN CONTAINER -->
-<main class="main-wrap">
-  <div class="admin-container">
-    <h1 style="text-align: center; margin-bottom: 30px;">🔐 Admin Dashboard</h1>
-    
-    <!-- Error/Success Messages -->
-    <div id="errorMessage" class="error-message"></div>
-    <div id="successMessage" class="success-message"></div>
-    
-    <!-- Tabs -->
-    <div class="admin-tabs" id="adminTabs">
-      <div class="admin-tab active" data-tab="login">Login</div>
-      <div class="admin-tab" data-tab="changePassword">Change Password</div>
-    </div>
-    
-    <!-- Login Section -->
-    <div id="loginSection" class="admin-section active">
-      <form class="admin-form" id="loginForm">
-        <input type="password" class="admin-input" id="loginPassword" 
-               placeholder="Enter admin password" required>
-        <button type="submit" class="admin-btn" id="loginBtn">Login</button>
-      </form>
-    </div>
-    
-    <!-- Change Password Section -->
-    <div id="changePasswordSection" class="admin-section">
-      <form class="admin-form" id="changePasswordForm">
-        <input type="password" class="admin-input" id="currentPassword" 
-               placeholder="Current password" required>
-        <input type="password" class="admin-input" id="newPassword" 
-               placeholder="New password (min 6 characters)" required>
-        <input type="password" class="admin-input" id="confirmPassword" 
-               placeholder="Confirm new password" required>
-        <div class="password-strength">
-          <div class="password-strength-bar" id="passwordStrengthBar"></div>
-        </div>
-        <button type="submit" class="admin-btn" id="changePasswordBtn">Change Password</button>
-      </form>
-    </div>
-    
-    <!-- Dashboard (shown after login) -->
-    <div id="dashboardSection" class="admin-section">
-      <h2 style="text-align: center;">Welcome, Admin!</h2>
-      
-    <div style="margin: 30px 0; padding: 20px; background: rgba(138, 43, 226, 0.1); border-radius: var(--radius-md);">
-      <h3 style="margin-top: 0;">Quick Actions</h3>
-       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-top: 20px;">
-          <button class="admin-btn" id="manageEventsBtn">📅 Manage Events</button>
-          <button class="admin-btn" id="manageAllQuestionsBtn">❓ Manage All Questions</button>
-          <button class="admin-btn" id="advancedParticipantsBtn">👥 Advanced Participants</button>
-          <button class="admin-btn" id="viewResultsBtn">📊 View Event Results</button>
-          <button class="admin-btn" id="analyticsBtn">📈 Analytics Dashboard</button>
-          <button class="admin-btn" id="settingsBtn">⚙️ System Settings</button>
-      </div>
-    </div>
-      
-      <div id="dashboardContent">
-        <!-- Content will be loaded here -->
-      </div>
-      
-      <button class="admin-btn admin-btn-danger" id="logoutBtn" style="margin-top: 30px; width: 100%;">
-        Logout
-      </button>
-    </div>
-  </div>
-</main>
-
-<!-- Loading Overlay -->
-<div id="loadingOverlay" class="loading-overlay" style="display: none;">
-  <div class="loading-spinner"></div>
-</div>
-
-<!-- SCRIPTS -->
-<script src="js/toast.js"></script>
-<script src="js/admin.js"></script>
-
+  <header class="top" id="top"></header>
+  <div id="app"></div>
+  <dialog class="modal" id="modal"></dialog>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="js/admin.js"></script>
 </body>
 </html>

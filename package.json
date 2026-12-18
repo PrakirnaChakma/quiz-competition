@@ -1,9 +1,8 @@
 {
-  "name": "quiz-competition",
-  "version": "1.0.0",
-  "description": "Quiz competition site with Netlify Functions",
+  "name": "edu-refiners-quiz",
+  "version": "2.0.0",
+  "description": "Edu Refiners quiz platform on Netlify Functions + Firestore",
   "private": true,
-  "dependencies": {
-    "firebase-admin": "^13.0.2"
-  }
+  "engines": { "node": ">=18" },
+  "dependencies": { "firebase-admin": "^13.0.2" }
 }
