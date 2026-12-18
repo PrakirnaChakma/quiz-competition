@@ -1,27 +1,65 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131513'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='800' text-anchor='middle' fill='white'%3EE%3C/text%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Newsreader:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css">
-  <script src="js/common.js"></script>
-  <title>Admin setup - Edu Refiners</title>
-</head>
-<body>
-  <header class="top" id="top"></header>
-  <main class="center"><form class="card narrow" id="f">
-    <h1>Admin access</h1>
-    <p class="muted">Sets or resets the admin password. Needs the ADMIN_SETUP_KEY from your Netlify environment variables. Signs out all sessions.</p>
-    <label class="field">Setup key<input class="in" type="password" name="setupKey" required autocomplete="off"></label>
-    <label class="field">New password<small>8+ characters</small><input class="in" type="password" name="newPassword" minlength="8" required autocomplete="new-password"></label>
-    <label class="field">Confirm password<input class="in" type="password" name="confirm" minlength="8" required autocomplete="new-password"></label>
-    <button class="btn primary">Save password</button>
-    <p class="muted" style="margin-top:1rem"><a href="admin-dashboard.html">Back to sign in</a></p>
-  </form></main>
-  <script src="js/setup.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131513'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='800' text-anchor='middle' fill='white'%3EE%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Newsreader:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/app.css" />
+    <script src="js/common.js"></script>
+    <title>Admin setup - Edu Refiners</title>
+  </head>
+  <body>
+    <header class="top" id="top"></header>
+    <main class="center">
+      <form class="card narrow" id="f">
+        <h1>Admin access</h1>
+        <p class="muted">
+          Sets or resets the admin password. Needs the ADMIN_SETUP_KEY from your
+          Netlify environment variables. Signs out all sessions.
+        </p>
+        <label class="field"
+          >Setup key<input
+            class="in"
+            type="password"
+            name="setupKey"
+            required
+            autocomplete="off"
+        /></label>
+        <label class="field"
+          >New password<small>8+ characters</small
+          ><input
+            class="in"
+            type="password"
+            name="newPassword"
+            minlength="8"
+            required
+            autocomplete="new-password"
+        /></label>
+        <label class="field"
+          >Confirm password<input
+            class="in"
+            type="password"
+            name="confirm"
+            minlength="8"
+            required
+            autocomplete="new-password"
+        /></label>
+        <button class="btn primary">Save password</button>
+        <p class="muted" style="margin-top: 1rem">
+          <a href="admin-dashboard.html">Back to sign in</a>
+        </p>
+      </form>
+    </main>
+    <script src="js/setup.js"></script>
+  </body>
 </html>

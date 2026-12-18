@@ -3,6 +3,10 @@
   "version": "2.0.0",
   "description": "Edu Refiners quiz platform on Netlify Functions + Firestore",
   "private": true,
-  "engines": { "node": ">=18" },
-  "dependencies": { "firebase-admin": "^13.0.2" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2"
+  }
 }
