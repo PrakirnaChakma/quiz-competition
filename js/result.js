@@ -94,9 +94,19 @@ function hidden() {
 function view() {
   const qs = D.questions,
     ans = D.answers;
-  const right = qs.filter((q) => D.detailed[q.id] && q.id in ans).length,
-    skipped = qs.filter((q) => !(q.id in ans)).length,
-    wrong = qs.length - right - skipped;
+  const stOf = (q) =>
+    !(q.id in ans)
+      ? "skip"
+      : D.detailed[q.id] === null
+        ? "pend"
+        : D.detailed[q.id]
+          ? "ok"
+          : "bad";
+  const count = (s) => qs.filter((q) => stOf(q) === s).length;
+  const right = count("ok"),
+    skipped = count("skip"),
+    wrong = count("bad"),
+    pending = count("pend");
   const pct = D.percentage,
     pass = D.passed,
     msg = MSG.find((m) => pct >= m[0])[1];
@@ -104,7 +114,7 @@ function view() {
     .map((q, i) => ({
       q,
       i,
-      st: !(q.id in ans) ? "skip" : D.detailed[q.id] ? "ok" : "bad",
+      st: stOf(q),
     }))
     .filter((x) => filter === "all" || x.st === filter);
   put(
@@ -138,7 +148,15 @@ function view() {
         <div class="stat"><b>${right}</b><span>Correct</span></div>
         <div class="stat"><b>${wrong}</b><span>Wrong</span></div>
         <div class="stat"><b>${skipped}</b><span>Skipped</span></div>
+        ${pending
+          ? html`<div class="stat">
+              <b>${pending}</b><span>Awaiting review</span>
+            </div>`
+          : ""}
       </div>
+      ${pending
+        ? html`<p class="muted">Score and rank provisional until review.</p>`
+        : ""}
       <div class="note">${msg}</div>
       <div class="row no-print" style="margin-bottom:1rem">
         ${[
@@ -146,6 +164,7 @@ function view() {
           ["bad", "Wrong"],
           ["skip", "Skipped"],
           ["ok", "Correct"],
+          ["pend", "Pending"],
         ].map(
           ([k, t]) =>
             html`<button
@@ -164,28 +183,43 @@ function view() {
             ${url(q.image)
               ? html`<img class="q-img" src="${q.image}" alt="" />`
               : ""}
-            ${q.options.map(
-              (o, n) =>
-                html`<div
-                  class="ropt ${q.correctIndex === n
-                    ? "right"
-                    : ans[q.id] === n
-                      ? "wrong"
-                      : ""}"
-                >
-                  ${q.correctIndex === n
-                    ? "Correct: "
-                    : ans[q.id] === n
-                      ? "Your answer: "
-                      : ""}${o.text}${url(o.image)
-                    ? html`<br /><img
-                          src="${o.image}"
-                          alt=""
-                          style="max-height:90px"
-                        />`
-                    : ""}
-                </div>`,
-            )}
+            ${q.type === "written"
+              ? html`<div
+                    class="ropt ${st === "ok"
+                      ? "right"
+                      : st === "bad"
+                        ? "wrong"
+                        : ""}"
+                  >
+                    Your answer: ${ans[q.id] || "-"}
+                  </div>
+                  ${(q.accepted || []).length
+                    ? html`<div class="ropt right">
+                        Accepted: ${q.accepted.join(", ")}
+                      </div>`
+                    : ""}`
+              : q.options.map(
+                  (o, n) =>
+                    html`<div
+                      class="ropt ${q.correctIndex === n
+                        ? "right"
+                        : ans[q.id] === n
+                          ? "wrong"
+                          : ""}"
+                    >
+                      ${q.correctIndex === n
+                        ? "Correct: "
+                        : ans[q.id] === n
+                          ? "Your answer: "
+                          : ""}${o.text}${url(o.image)
+                        ? html`<br /><img
+                              src="${o.image}"
+                              alt=""
+                              style="max-height:90px"
+                            />`
+                        : ""}
+                    </div>`,
+                )}
             ${q.explanation
               ? html`<div class="expl">${q.explanation}</div>`
               : ""}

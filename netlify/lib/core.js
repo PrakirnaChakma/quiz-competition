@@ -156,7 +156,34 @@ const risk = (l, loads = 1) =>
       l.excessiveChanges * 5 +
       l.duplicateTabs * 25,
   );
-
+const norm = (s) =>
+  String(s ?? "")
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+// true = right, false = wrong, null = awaiting review
+const judge = (q, a) => {
+  if (q.type !== "written") return q.options[a]?.correct === true;
+  if ((q.answers || []).some((x) => norm(x) === norm(a))) return true;
+  return q.manual ? null : false;
+};
+const answered = (q, a) =>
+  q.type === "written"
+    ? typeof a === "string" && a.trim() !== ""
+    : Number.isInteger(a) && a < q.options.length;
+const points = (ok, m, neg) => (ok === true ? m : ok === false ? -neg * m : 0);
+const negOf = (e) => Math.min(Math.max(+e.negativeMarking || 0, 0), 1);
+const tally = (raw, max, passPercent, detailed) => {
+  const score = Math.max(0, Math.round(raw * 100) / 100);
+  const percentage = max ? Math.round((score / max) * 100) : 0;
+  const pending = Object.values(detailed).includes(null);
+  return {
+    score,
+    percentage,
+    passed: passPercent && !pending ? percentage >= passPercent : null,
+  };
+};
 module.exports = {
   admin,
   db,
@@ -181,4 +208,9 @@ module.exports = {
   isAdmin,
   cleanLog,
   risk,
+  judge,
+  answered,
+  points,
+  negOf,
+  tally,
 };

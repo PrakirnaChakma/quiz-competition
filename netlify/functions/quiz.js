@@ -9,6 +9,11 @@ const {
   ms,
   cleanLog,
   risk,
+  judge,
+  answered,
+  points,
+  negOf,
+  tally,
 } = require("../lib/core");
 
 const GRACE = 20000;
@@ -16,20 +21,31 @@ const col = (n) => db.collection(n);
 const sorted = (snap) =>
   snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((q) => Array.isArray(q.options) && q.options.length >= 2)
+    .filter(
+      (q) =>
+        q.type === "written" ||
+        (Array.isArray(q.options) && q.options.length >= 2),
+    )
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 const strip = (q) => ({
   id: q.id,
   question: q.text,
   image: q.image || "",
   marks: q.marks || 1,
-  options: q.options.map((o) => ({ text: o.text || "", image: o.image || "" })),
+  type: q.type || "mcq",
+  options: (q.options || []).map((o) => ({
+    text: o.text || "",
+    image: o.image || "",
+  })),
 });
 const cleanAnswers = (a) => {
   const o = {};
   if (a && typeof a === "object")
-    for (const [k, v] of Object.entries(a).slice(0, 500))
-      if (k.length <= 40 && Number.isInteger(v) && v >= 0 && v < 10) o[k] = v;
+    for (const [k, v] of Object.entries(a).slice(0, 500)) {
+      if (k.length > 40) continue;
+      else if (Number.isInteger(v) && v >= 0 && v < 10) o[k] = v;
+      else if (typeof v === "string" && v.trim()) o[k] = v.slice(0, 500);
+    }
   return o;
 };
 const cleanFlags = (f) =>
@@ -187,8 +203,8 @@ const A = {
     const late = now > started + c.dur + GRACE;
     const answers = late ? cleanAnswers(c.p.draft) : cleanAnswers(b.answers); // late = trust last saved draft only
     const qs = await qsOf(c.eventId);
-    const neg = Math.min(Math.max(+c.e.negativeMarking || 0, 0), 1);
-    let score = 0,
+    const neg = negOf(c.e);
+    let raw = 0,
       max = 0;
     const detailed = {},
       kept = {};
@@ -196,17 +212,14 @@ const A = {
       const m = q.marks || 1;
       max += m;
       const a = answers[q.id];
-      if (a === undefined || a >= q.options.length) {
+      if (!answered(q, a)) {
         detailed[q.id] = false;
         continue;
       }
       kept[q.id] = a;
-      const ok = q.options[a].correct === true;
-      detailed[q.id] = ok;
-      score += ok ? m : -neg * m;
+      detailed[q.id] = judge(q, a);
+      raw += points(detailed[q.id], m, neg);
     }
-    score = Math.max(0, Math.round(score * 100) / 100);
-    const pct = max ? Math.round((score / max) * 100) : 0;
     const log = cleanLog(b.antiCheat),
       loads = c.p.loads || 1;
     log.riskScore = risk(log, loads);
@@ -216,10 +229,9 @@ const A = {
       participantId: c.ref.id,
       token: b.token,
       answers: kept,
-      score,
+      ...tally(raw, max, c.e.passPercent, detailed),
+      rawScore: raw,
       maxScore: max,
-      percentage: pct,
-      passed: c.e.passPercent ? pct >= c.e.passPercent : null,
       detailedResults: detailed,
       antiCheatLog: log,
       startedAt: c.p.startedAt,
@@ -289,7 +301,10 @@ const A = {
       detailed: s.detailedResults || {},
       questions: sorted(qs).map((q) => ({
         ...strip(q),
-        correctIndex: show ? q.options.findIndex((o) => o.correct) : null,
+        correctIndex: show
+          ? (q.options || []).findIndex((o) => o.correct)
+          : null,
+        accepted: show ? q.answers || [] : [],
         explanation: show ? q.explanation || "" : "",
       })),
     });

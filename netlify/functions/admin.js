@@ -21,6 +21,9 @@ const {
   sessions,
   cookie,
   isAdmin,
+  points,
+  negOf,
+  tally,
 } = require("../lib/core");
 
 const col = (n) => db.collection(n);
@@ -51,6 +54,7 @@ const sig = (d) =>
         .toLowerCase(),
       !!o.correct,
     ]),
+    d.type === "written" ? d.answers : 0,
   ]);
 const TOKEN_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const tokenTaken = async (t) =>
@@ -82,20 +86,39 @@ const EV = (d) => {
   return o;
 };
 const QS = (d) => {
-  const options = (Array.isArray(d.options) ? d.options : [])
+  const written = d.type === "written";
+  const options = (!written && Array.isArray(d.options) ? d.options : [])
     .map((o) => ({
       text: str(o && o.text, 1000),
       image: str(o && o.image, 500),
       correct: !!(o && o.correct === true),
     }))
     .filter((o) => o.text || o.image);
-  if (options.length < 2 || options.length > 8)
+
+  if (!written && (options.length < 2 || options.length > 8))
     throw E(400, "Need 2 to 8 options");
-  if (options.filter((o) => o.correct).length !== 1)
+
+  if (!written && options.filter((o) => o.correct).length !== 1)
     throw E(400, "Mark exactly 1 correct option");
+
+  // shortcut: "|" splits answers, so answers cannot contain it
+  const answers = written
+    ? (Array.isArray(d.answers)
+        ? d.answers
+        : String(d.answers || "").split("|")
+      )
+        .map((a) => str(a, 500))
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+
   const text = str(d.text, 3000);
   if (!text) throw E(400, "Question text required");
+
   return {
+    type: written ? "written" : "mcq",
+    answers,
+    manual: written && (!!d.manual || !answers.length),
     text,
     options,
     category: str(d.category, 60) || "General",
@@ -441,7 +464,7 @@ const A = {
           : (
               await col("questions")
                 .where("eventId", "==", eid)
-                .select("text", "options")
+                .select("text", "options", "type", "answers")
                 .get()
             ).docs.map((x) => sig(x.data())),
       );
@@ -788,7 +811,8 @@ const A = {
           m = p.metadata || {};
         Object.entries(s.detailedResults || {}).forEach(([qid, ok]) => {
           const q = qstat[qid];
-          if (q && qid in (s.answers || {})) ok ? q.correct++ : q.wrong++;
+          if (q && ok !== null && qid in (s.answers || {}))
+            ok ? q.correct++ : q.wrong++;
         });
         Object.entries(
           (s.antiCheatLog && s.antiCheatLog.timings) || {},
@@ -806,6 +830,9 @@ const A = {
           token: s.token || d.id,
           name: m.name || "",
           email: p.email || "",
+          pending: Object.values(s.detailedResults || {}).filter(
+            (v) => v === null,
+          ).length,
           institution: m.institution || "",
           className: m.className || "",
           score: s.score || 0,
@@ -916,6 +943,44 @@ const A = {
       questions: qs.docs.map(ser).sort(byOrder),
       participant: p.empty ? null : ser(p.docs[0]),
     };
+  },
+  async "results.grade"(b) {
+    const ref = col("submissions").doc(str(b.id, 80)),
+      qid = str(b.qid, 80);
+    const q = (await col("questions").doc(qid).get()).data();
+
+    await db.runTransaction(async (t) => {
+      const s = (await t.get(ref)).data();
+
+      if (
+        !s ||
+        !q ||
+        q.type !== "written" ||
+        q.eventId !== s.eventId ||
+        !(qid in (s.answers || {}))
+      )
+        throw E(400, "Cannot grade this");
+
+      const ev = (await t.get(col("events").doc(s.eventId))).data() || {};
+      const ok = b.ok === true,
+        m = q.marks || 1,
+        neg = negOf(ev);
+
+      const detailed = { ...s.detailedResults, [qid]: ok };
+
+      const raw =
+        (s.rawScore ?? s.score) +
+        points(ok, m, neg) -
+        points(s.detailedResults[qid], m, neg);
+
+      t.update(ref, {
+        detailedResults: detailed,
+        rawScore: raw,
+        ...tally(raw, s.maxScore, ev.passPercent, detailed),
+      });
+    });
+
+    return {};
   },
 
   // ---------- integrity ----------

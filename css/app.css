@@ -1001,3 +1001,10 @@ dialog::backdrop {
 .q-text .katex {
   font-size: 1.05em;
 }
+.exam textarea.in {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rq.pend {
+  border-left-color: var(--accent);
+}

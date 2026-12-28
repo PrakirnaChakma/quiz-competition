@@ -56,6 +56,7 @@ let Q = [],
   submitting = false,
   first = true;
 const warned = new Set();
+const has = (id) => String(answers[id] ?? "").trim() !== "";
 const WARN = [
   [300, "5 minutes left."],
   [60, "1 minute left."],
@@ -196,7 +197,7 @@ async function run() {
   let list = d.questions;
   if (d.shuffleQuestions) list = shuffle(list, rngFor(token));
   Q = list.map((x) => {
-    let o = x.options.map((op, i) => ({ ...op, i }));
+    let o = (x.options || []).map((op, i) => ({ ...op, i }));
     if (d.shuffleOptions) o = shuffle(o, rngFor(token + x.id));
     return { ...x, opts: o };
   });
@@ -263,23 +264,33 @@ function renderQ() {
       </div>
       <h1 class="q-text">${x.question}</h1>
       ${url(x.image) ? html`<img class="q-img" src="${x.image}" alt="" />` : ""}
-      <div class="opts" role="radiogroup">
-        ${x.opts.map(
-          (o, n) =>
-            html`<button
-              type="button"
-              class="opt ${a === o.i ? "sel" : ""}"
-              role="radio"
-              aria-checked="${a === o.i}"
-              data-act="pick"
-              data-i="${o.i}"
-            >
-              <kbd>${n + 1}</kbd><span>${o.text}</span>${url(o.image)
-                ? html`<img src="${o.image}" alt="" />`
-                : ""}
-            </button>`,
-        )}
-      </div>
+      ${x.type === "written"
+        ? html`<textarea
+            class="in"
+            id="written"
+            maxlength="500"
+            placeholder="Type your answer"
+            aria-label="Your answer"
+          >
+${a ?? ""}</textarea
+          >`
+        : html`<div class="opts" role="radiogroup">
+            ${x.opts.map(
+              (o, n) =>
+                html`<button
+                  type="button"
+                  class="opt ${a === o.i ? "sel" : ""}"
+                  role="radio"
+                  aria-checked="${a === o.i}"
+                  data-act="pick"
+                  data-i="${o.i}"
+                >
+                  <kbd>${n + 1}</kbd><span>${o.text}</span>${url(o.image)
+                    ? html`<img src="${o.image}" alt="" />`
+                    : ""}
+                </button>`,
+            )}
+          </div>`}
       <div class="q-nav">
         <button class="btn" data-act="prev" ${idx === 0 ? "disabled" : ""}>
           Previous
@@ -332,11 +343,11 @@ function warmAll() {
   (window.requestIdleCallback || setTimeout)(next);
 }
 function setProg() {
-  const n = Q.filter((q) => q.id in answers).length,
+  const n = Q.filter((q) => has(q.id)).length,
     pal = $("#pal");
   $("#prog").textContent = `${n} / ${Q.length} answered`;
   const cls = (q, i) =>
-    `${q.id in answers ? "done" : ""} ${flags.has(q.id) ? "flag" : ""} ${i === idx ? "cur" : ""}`;
+    `${has(q.id) ? "done" : ""} ${flags.has(q.id) ? "flag" : ""} ${i === idx ? "cur" : ""}`;
   if (pal.children.length !== Q.length)
     put(
       pal,
@@ -395,7 +406,7 @@ function tick() {
 }
 
 function openSubmit() {
-  const n = Q.filter((q) => q.id in answers).length,
+  const n = Q.filter((q) => has(q.id)).length,
     un = Q.length - n,
     d = $("#dlg");
   put(
@@ -480,6 +491,7 @@ const guard = (e) => {
 };
 
 function keys(e) {
+  if (e.target.matches("textarea")) return;
   const d = $("#dlg");
   if ((d && d.open) || submitting) return;
   if (e.key === "ArrowRight" && idx < Q.length - 1) {
@@ -545,4 +557,16 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   if (el) act(el.dataset.act, el);
 });
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "written") return;
+  answers[Q[idx].id] = e.target.value;
+  persist();
+  setProg();
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "written") AC.track(Q[idx].id);
+});
+
+boot();
 boot();

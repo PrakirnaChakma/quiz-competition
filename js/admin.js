@@ -36,6 +36,7 @@ const qsig = (q) =>
   JSON.stringify([
     q.text.trim().toLowerCase(),
     q.options.map((o) => [(o.text || "").trim().toLowerCase(), !!o.correct]),
+    q.type === "written" ? q.answers : 0,
   ]);
 function group(qs) {
   const m = new Map();
@@ -693,8 +694,11 @@ async function QView(P, scope, into) {
         <td>
           ${cut(q.text, 110)}
           <div class="muted">
-            ${q.options.length}
-            options${q.explanation ? ", has explanation" : ""}
+            ${q.type === "written"
+              ? "Written"
+              : `${q.options.length} options`}${q.explanation
+              ? ", has explanation"
+              : ""}
           </div>
         </td>
         <td>${q.category}</td>
@@ -727,7 +731,8 @@ async function QView(P, scope, into) {
             </button>`}
         <button class="btn sm" data-act="importQ" data-scope="${scope}">
           Import</button
-        ><button class="btn sm" data-act="exportQ">Export</button
+        ><button class="btn sm" data-act="exportQ">Export JSON</button
+        ><button class="btn sm" data-act="exportQCsv">Export CSV</button
         ><button class="btn sm danger needs" data-act="delQ" disabled>
           Delete (<span id="selN">0</span>)
         </button>`,
@@ -788,6 +793,14 @@ function qForm(q = {}, scope) {
           copies.
         </p>`
       : ""}
+    <label class="field"
+      >Type<select class="in" name="type">
+        <option value="mcq">Multiple choice</option>
+        <option value="written" ${q.type === "written" ? "selected" : ""}>
+          Written answer
+        </option>
+      </select></label
+    >
     <label class="field"
       >Question<small
         >Math: $x^2$ inline, $$...$$ for its own line. Use the buttons to insert
@@ -856,14 +869,35 @@ function qForm(q = {}, scope) {
         ><input class="in" type="number" name="order" value="${q.order || 0}"
       /></label>
     </div>
-    <p class="h-sm">
-      <strong>Options</strong>
-      <span class="muted">Select the correct one.</span>
-    </p>
-    <div id="opts">${opts.map((o) => optRow(o))}</div>
-    <p>
-      <button type="button" class="btn sm" data-act="addopt">Add option</button>
-    </p>
+    <div data-when="mcq" ${q.type === "written" ? "hidden" : ""}>
+      <p class="h-sm">
+        <strong>Options</strong>
+        <span class="muted">Select the correct one.</span>
+      </p>
+      <div id="opts">${opts.map((o) => optRow(o))}</div>
+      <p>
+        <button type="button" class="btn sm" data-act="addopt">
+          Add option
+        </button>
+      </p>
+    </div>
+    <div data-when="written" ${q.type === "written" ? "" : "hidden"}>
+      <label class="field"
+        >Accepted answers<small
+          >One per line. Ignores case and extra spaces. Blank = manual
+          check.</small
+        ><textarea class="in" name="answers">
+${(q.answers || []).join("\n")}</textarea
+        >
+      </label>
+      <label class="check"
+        ><input
+          type="checkbox"
+          name="manual"
+          ${q.manual ? "checked" : ""}
+        />Review unmatched answers manually</label
+      >
+    </div>
     <label class="field"
       >Explanation<small>Shown in results review.</small
       ><textarea class="in" name="explanation">${q.explanation || ""}</textarea>
@@ -895,25 +929,52 @@ const optRow = (o) =>
       Remove
     </button>
   </div>`;
-const rowToQ = (r) => {
-  const L = "ABCDEF",
-    ci = L.indexOf(
-      String(r.correct || "")
-        .trim()
-        .toUpperCase(),
-    );
+const LETTERS = "ABCDEFGH";
+const unq = (v) => String(v ?? "").replace(/^'(?=[=+\-@\t\r])/, "");
+const rowToQ = (row) => {
+  const r = Object.fromEntries(
+    Object.entries(row).map(([k, v]) => [k, unq(v)]),
+  );
+  const ci = LETTERS.indexOf((r.correct || "").trim().toUpperCase() || "-");
   return {
+    type: (r.type || "").trim().toLowerCase(),
     text: r.text,
-    options: L.split("")
-      .map((l, i) => ({ text: r["option" + l] || "", correct: i === ci }))
-      .filter((o) => o.text),
+    options: [...LETTERS]
+      .map((l, i) => ({
+        text: r["option" + l] || "",
+        image: r["image" + l] || "",
+        correct: i === ci,
+      }))
+      .filter((o) => o.text || o.image),
+    answers: (r.answers || "").split("|"),
+    manual: /^(1|true|yes)$/i.test((r.manual || "").trim()),
     category: r.category,
     difficulty: r.difficulty,
     marks: r.marks,
+    order: r.order,
     explanation: r.explanation,
     image: r.image,
   };
 };
+const qRow = (q) => ({
+  type: q.type || "mcq",
+  text: q.text,
+  ...Object.fromEntries(
+    [...LETTERS].flatMap((l, i) => [
+      ["option" + l, q.options[i]?.text || ""],
+      ["image" + l, q.options[i]?.image || ""],
+    ]),
+  ),
+  correct: LETTERS[q.options.findIndex((o) => o.correct)] || "",
+  answers: (q.answers || []).join("|"),
+  manual: q.manual ? "true" : "",
+  category: q.category,
+  difficulty: q.difficulty,
+  marks: q.marks,
+  order: q.order,
+  explanation: q.explanation,
+  image: q.image,
+});
 
 // ---------- participants ----------
 const PST = {
@@ -1072,6 +1133,9 @@ async function RView(P, id) {
           </div>
         </td>
         <td>
+          ${r.pending
+            ? html`<span class="badge warn">${r.pending} to review</span>`
+            : ""}
           ${r.passed === true
             ? html`<span class="badge ok">Pass</span>`
             : r.passed === false
@@ -1208,29 +1272,59 @@ async function viewResult(id) {
         <span class="badge">Reloads ${Math.max((l.loads || 1) - 1, 0)}</span>
       </p>
       ${d.questions.map((q, i) => {
+        const r = (s.detailedResults || {})[q.id];
         const st = !(q.id in a)
           ? "skip"
-          : (s.detailedResults || {})[q.id]
-            ? "ok"
-            : "bad";
+          : r === null
+            ? "pend"
+            : r
+              ? "ok"
+              : "bad";
         return html`<article class="rq ${st}">
           <h3>Q${i + 1}. ${q.text}</h3>
-          ${q.options.map(
-            (o, n) =>
-              html`<div
-                class="ropt ${o.correct
-                  ? "right"
-                  : a[q.id] === n
-                    ? "wrong"
-                    : ""}"
-              >
-                ${o.correct
-                  ? "Correct: "
-                  : a[q.id] === n
-                    ? "Chosen: "
-                    : ""}${o.text}
-              </div>`,
-          )}
+          ${q.type === "written"
+            ? html`<div class="ropt">Answer: ${a[q.id] || "-"}</div>
+                <p class="muted">
+                  Accepted: ${(q.answers || []).join(", ") || "manual check"}
+                </p>
+                ${q.id in a
+                  ? html`<div class="row">
+                      <button
+                        class="btn sm ${r === true ? "primary" : ""}"
+                        data-act="grade"
+                        data-id="${s.id}"
+                        data-qid="${q.id}"
+                        data-ok="1"
+                      >
+                        Correct
+                      </button>
+                      <button
+                        class="btn sm ${r === false ? "danger" : ""}"
+                        data-act="grade"
+                        data-id="${s.id}"
+                        data-qid="${q.id}"
+                        data-ok="0"
+                      >
+                        Wrong
+                      </button>
+                    </div>`
+                  : ""}`
+            : q.options.map(
+                (o, n) =>
+                  html`<div
+                    class="ropt ${o.correct
+                      ? "right"
+                      : a[q.id] === n
+                        ? "wrong"
+                        : ""}"
+                  >
+                    ${o.correct
+                      ? "Correct: "
+                      : a[q.id] === n
+                        ? "Chosen: "
+                        : ""}${o.text}
+                  </div>`,
+              )}
         </article>`;
       })}`,
     true,
@@ -1519,9 +1613,9 @@ const ACT = {
       html`<form data-form="import">
         <input type="hidden" name="scope" value="${el.dataset.scope}" />
         <p class="muted">
-          CSV columns: text, optionA to optionF, correct (A-F), category,
-          difficulty, marks, explanation, image. Or a JSON array in the export
-          format.
+          CSV columns: type (mcq/written), text, optionA-H, imageA-H, correct,
+          answers (split with |), manual (true), category, difficulty, marks,
+          order, explanation, image. Or JSON array.
         </p>
         <p>
           <button type="button" class="btn sm" data-act="tplQ">
@@ -1549,27 +1643,36 @@ const ACT = {
         </div>
       </form>`,
     ),
-  tplQ: () =>
+  tplQ: () => {
+    const base = {
+      category: "Math",
+      difficulty: "easy",
+      marks: 1,
+      order: 0,
+      explanation: "",
+      image: "",
+    };
     download(
       "questions-template.csv",
-      csv([
-        {
-          text: "2 + 2 = ?",
-          optionA: "3",
-          optionB: "4",
-          optionC: "5",
-          optionD: "6",
-          optionE: "",
-          optionF: "",
-          correct: "B",
-          category: "Math",
-          difficulty: "easy",
-          marks: 1,
-          explanation: "Basic addition.",
-          image: "",
-        },
-      ]),
-    ),
+      csv(
+        [
+          {
+            ...base,
+            text: "2 + 2 = ?",
+            options: [{ text: "3" }, { text: "4", correct: true }],
+          },
+          {
+            ...base,
+            type: "written",
+            text: "Capital of India?",
+            options: [],
+            answers: ["New Delhi", "Delhi"],
+            manual: true,
+          },
+        ].map(qRow),
+      ),
+    );
+  },
   exportQ: () =>
     download(
       `questions-${Date.now()}.json`,
@@ -1582,6 +1685,17 @@ const ACT = {
       ),
       "application/json",
     ),
+  exportQCsv: () =>
+    download(`questions-${Date.now()}.csv`, "\ufeff" + csv(V.f.map(qRow))),
+  async grade(el) {
+    await call("results.grade", {
+      id: el.dataset.id,
+      qid: el.dataset.qid,
+      ok: el.dataset.ok === "1",
+    });
+    await viewResult(el.dataset.id);
+    route();
+  },
   async assign() {
     const evs = await events();
     openModal(
@@ -1868,7 +1982,13 @@ const ACT = {
           score: r.score,
           max: r.maxScore,
           percent: r.percentage,
-          result: r.passed == null ? "" : r.passed ? "Pass" : "Fail",
+          result: r.pending
+            ? "Pending"
+            : r.passed == null
+              ? ""
+              : r.passed
+                ? "Pass"
+                : "Fail",
           time: fmt.dur(r.timeMs),
           submitted: r.submittedAt ? new Date(r.submittedAt).toISOString() : "",
           type: r.late ? "Late" : r.autoSubmitted ? "Auto" : "Manual",
@@ -1954,6 +2074,9 @@ const FORM = {
       welcomeMessage: val(f, "welcomeMessage"),
       resultsHiddenImage: val(f, "resultsHiddenImage"),
       resultsHiddenMessage: val(f, "resultsHiddenMessage"),
+      type: val(f, "type"),
+      answers: val(f, "answers").split("\n"),
+      manual: chk(f, "manual"),
     };
     [
       "isActive",
@@ -2107,6 +2230,12 @@ const FORM = {
 };
 
 // ---------- wiring ----------
+document.addEventListener("change", (e) => {
+  if (e.target.name === "type")
+    $$("[data-when]", e.target.form).forEach(
+      (d) => (d.hidden = d.dataset.when !== e.target.value),
+    );
+});
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-act]");
   if (!el || !ACT[el.dataset.act]) return;
