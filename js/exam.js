@@ -569,4 +569,3 @@ document.addEventListener("change", (e) => {
 });
 
 boot();
-boot();
