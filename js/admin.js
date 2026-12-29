@@ -2074,9 +2074,6 @@ const FORM = {
       welcomeMessage: val(f, "welcomeMessage"),
       resultsHiddenImage: val(f, "resultsHiddenImage"),
       resultsHiddenMessage: val(f, "resultsHiddenMessage"),
-      type: val(f, "type"),
-      answers: val(f, "answers").split("\n"),
-      manual: chk(f, "manual"),
     };
     [
       "isActive",
@@ -2106,6 +2103,9 @@ const FORM = {
       order: val(f, "order"),
       explanation: val(f, "explanation"),
       options,
+      type: val(f, "type"),
+      answers: val(f, "answers").split("\n"),
+      manual: chk(f, "manual"),
     };
     const idl = val(f, "ids").split(",").filter(Boolean);
     await call("questions.save", {
