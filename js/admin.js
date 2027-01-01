@@ -105,7 +105,7 @@ let seen = null,
   shown = null,
   dirty = false;
 
-async function raw(action, body = {}) {
+async function requestRaw(action, body = {}) {
   try {
     return await api("admin", { action, ...body });
   } catch (e) {
@@ -117,7 +117,7 @@ async function raw(action, body = {}) {
   }
 }
 const fresh = async (k) => {
-  const v = await raw(...JSON.parse(k));
+  const v = await requestRaw(...JSON.parse(k));
   cache.set(k, { v });
   return v;
 };
@@ -133,10 +133,10 @@ async function reload() {
   );
 }
 async function call(action, body = {}) {
-  if (PLAIN.includes(action)) return raw(action, body);
+  if (PLAIN.includes(action)) return requestRaw(action, body);
   if (!READS.includes(action)) {
     try {
-      return await raw(action, body);
+      return await requestRaw(action, body);
     } finally {
       await reload();
     }
@@ -169,7 +169,7 @@ async function poll() {
     document.activeElement?.closest("#view form")
   )
     return;
-  const r = await raw("rev");
+  const r = await requestRaw("rev");
   if (seen) {
     if (r.a === seen.a && (r.s === seen.s || Date.now() - syncedAt < 20000))
       return;
