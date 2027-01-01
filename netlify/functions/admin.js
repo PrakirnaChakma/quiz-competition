@@ -24,6 +24,7 @@ const {
   points,
   negOf,
   tally,
+  bump,
 } = require("../lib/core");
 
 const col = (n) => db.collection(n);
@@ -59,6 +60,41 @@ const sig = (d) =>
 const TOKEN_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const tokenTaken = async (t) =>
   !(await col("participants").where("token", "==", t).limit(1).get()).empty;
+const READS = [
+  "me",
+  "rev",
+  "dashboard",
+  "events.list",
+  "questions.list",
+  "participants.list",
+  "results.list",
+  "results.detail",
+  "integrity.summary",
+  "integrity.event",
+];
+const inEvent = async (eid) =>
+  (await col("questions").where("eventId", "==", eid).get()).docs;
+// leaving event keeps last copy in bank
+async function release(docs) {
+  if (!docs.length) return;
+  const going = new Set(docs.map((d) => d.id));
+  const all = await col("questions")
+    .select("text", "options", "type", "answers")
+    .get();
+  const kept = new Set(
+    all.docs.filter((d) => !going.has(d.id)).map((d) => sig(d.data())),
+  );
+  for (let i = 0; i < docs.length; i += 400) {
+    const bt = db.batch();
+    docs.slice(i, i + 400).forEach((d) => {
+      const k = sig(d.data());
+      if (kept.has(k)) return bt.delete(d.ref);
+      kept.add(k);
+      bt.update(d.ref, { eventId: null, isGlobal: true });
+    });
+    await bt.commit();
+  }
+}
 
 // ---- whitelists (no mass assignment) ----
 const EV = (d) => {
@@ -231,6 +267,49 @@ const A = {
   async me() {
     return {};
   },
+  async rev() {
+    const r = (await db.doc("meta/rev").get()).data() || {};
+    return { a: r.a || 0, s: r.s || 0 };
+  },
+  async "questions.remove"(b) {
+    const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 2000);
+    if (ids.length)
+      await release(
+        (
+          await db.getAll(...ids.map((i) => col("questions").doc(str(i, 80))))
+        ).filter((s) => s.exists),
+      );
+    return {};
+  },
+  async "results.remove"(b) {
+    const refs = (Array.isArray(b.ids) ? b.ids : [])
+      .slice(0, 400)
+      .map((i) => col("submissions").doc(str(i, 80)));
+    if (!refs.length) return {};
+    const bt = db.batch();
+    for (const s of await db.getAll(...refs)) {
+      if (!s.exists) continue;
+      const p = await col("participants")
+        .where("token", "==", s.id)
+        .limit(1)
+        .get();
+      // orphan: delete. Else hide, blocks resubmission.
+      p.empty ? bt.delete(s.ref) : bt.update(s.ref, { hidden: true });
+    }
+    await bt.commit();
+    return {};
+  },
+  async "results.restore"(b) {
+    const s = await col("submissions")
+      .where("eventId", "==", str(b.eventId, 80))
+      .where("hidden", "==", true)
+      .limit(400)
+      .get();
+    const bt = db.batch();
+    s.docs.forEach((d) => bt.update(d.ref, { hidden: FV.delete() }));
+    await bt.commit();
+    return {};
+  },
 
   async changePassword(b, sid) {
     const ref = col("admin").doc("settings"),
@@ -258,55 +337,64 @@ const A = {
 
   async dashboard() {
     const wk = TS.fromMillis(Date.now() - 7 * 864e5),
-      day = TS.fromMillis(Date.now() - 864e5);
-    const [
-      events,
-      questions,
-      participants,
-      submissions,
-      last24,
-      recent,
-      evs,
-      week,
-    ] = await Promise.all([
-      cnt(col("events")),
-      cnt(col("questions")),
-      cnt(col("participants")),
-      cnt(col("submissions")),
-      cnt(col("submissions").where("submittedAt", ">", day)),
-      col("submissions")
-        .orderBy("submittedAt", "desc")
-        .limit(8)
-        .select(
-          "eventId",
-          "token",
-          "score",
-          "maxScore",
-          "percentage",
-          "submittedAt",
-        )
-        .get(),
-      col("events").select("name", "isActive").get(),
-      col("submissions")
-        .where("submittedAt", ">", wk)
-        .select("submittedAt")
-        .get(),
-    ]);
+      day = Date.now() - 864e5;
+    const [qs, events, participants, submissions, gone, recent, evs, week] =
+      await Promise.all([
+        col("questions").select("text", "options", "type", "answers").get(),
+        cnt(col("events")),
+        cnt(col("participants")),
+        cnt(col("submissions")),
+        cnt(col("submissions").where("hidden", "==", true)),
+        col("submissions")
+          .orderBy("submittedAt", "desc")
+          .limit(20)
+          .select(
+            "eventId",
+            "token",
+            "score",
+            "maxScore",
+            "percentage",
+            "submittedAt",
+            "hidden",
+          )
+          .get(),
+        col("events").select("name", "isActive", "startDate", "endDate").get(),
+        col("submissions")
+          .where("submittedAt", ">", wk)
+          .select("submittedAt", "hidden")
+          .get(),
+      ]);
     const names = {};
     evs.forEach((d) => (names[d.id] = d.data().name));
+    const live = week.docs.map((d) => d.data()).filter((d) => !d.hidden);
     const daily = {};
-    week.forEach((d) => {
-      const k = new Date(ms(d.data().submittedAt)).toISOString().slice(0, 10);
+    live.forEach((d) => {
+      const k = new Date(ms(d.submittedAt)).toISOString().slice(0, 10);
       daily[k] = (daily[k] || 0) + 1;
     });
     const days = Array.from({ length: 7 }, (_, i) =>
       new Date(Date.now() - (6 - i) * 864e5).toISOString().slice(0, 10),
     );
     return {
-      counts: { events, questions, participants, submissions, last24 },
-      active: evs.docs.filter((d) => d.data().isActive).length,
+      counts: {
+        events,
+        questions: new Set(qs.docs.map((d) => sig(d.data()))).size,
+        participants,
+        submissions: submissions - gone,
+        last24: live.filter((d) => ms(d.submittedAt) > day).length,
+      },
+      active: evs.docs
+        .map((d) => d.data())
+        .filter(
+          (e) =>
+            e.isActive &&
+            !(e.endDate && ms(e.endDate) < Date.now()) &&
+            !(ms(e.startDate) > Date.now()),
+        ).length,
       recent: recent.docs
         .map(ser)
+        .filter((r) => !r.hidden)
+        .slice(0, 8)
         .map((r) => ({ ...r, eventName: names[r.eventId] || "-" })),
       daily: days.map((k) => ({ day: k, n: daily[k] || 0 })),
     };
@@ -327,6 +415,14 @@ const A = {
         );
       }),
     );
+    const gone = await col("submissions")
+      .where("hidden", "==", true)
+      .select("eventId")
+      .get();
+    gone.forEach((d) => {
+      const ev = evs.find((e) => e.id === d.data().eventId);
+      if (ev) ev.nSubmissions--;
+    });
     return { events: evs };
   },
   async "events.save"(b) {
@@ -354,8 +450,10 @@ const A = {
   },
   async "events.delete"(b) {
     const id = str(b.id, 80);
+    if (!id) throw E(400, "Event required");
+    await release(await inEvent(id));
     await Promise.all(
-      ["questions", "participants", "submissions"].map((c) =>
+      ["participants", "submissions"].map((c) =>
         delWhere(col(c).where("eventId", "==", id)),
       ),
     );
@@ -456,8 +554,7 @@ const A = {
     let n = 0,
       skipped = 0;
     for (const eid of eids) {
-      if (b.replace)
-        await delWhere(col("questions").where("eventId", "==", eid));
+      if (b.replace) await release(await inEvent(eid));
       const have = new Set(
         b.replace
           ? []
@@ -489,8 +586,7 @@ const A = {
       isBank = !eid || eid === "bank";
     if (!isBank && !(await col("events").doc(eid).get()).exists)
       throw E(404, "Event not found");
-    if (b.replace && !isBank)
-      await delWhere(col("questions").where("eventId", "==", eid));
+    if (b.replace && !isBank) await release(await inEvent(eid));
     const pairs = [],
       errors = [];
     (Array.isArray(b.items) ? b.items : []).slice(0, 2000).forEach((it, i) => {
@@ -724,11 +820,15 @@ const A = {
     return { created, skipped };
   },
   async "participants.delete"(b) {
-    await delRefs(
-      (Array.isArray(b.ids) ? b.ids : [])
-        .slice(0, 2000)
-        .map((i) => col("participants").doc(str(i, 80))),
-    );
+    const refs = (Array.isArray(b.ids) ? b.ids : [])
+      .slice(0, 2000)
+      .map((i) => col("participants").doc(str(i, 80)));
+    if (!refs.length) return {};
+    const subs = (await db.getAll(...refs))
+      .map((s) => s.data()?.token)
+      .filter(Boolean)
+      .map((t) => col("submissions").doc(t));
+    await delRefs([...subs, ...refs]);
     return {};
   },
   async "participants.deleteUnused"(b) {
@@ -804,7 +904,8 @@ const A = {
           wrong: 0,
         }),
     );
-    const rows = subs.docs
+    const live = subs.docs.filter((d) => !d.data().hidden);
+    const rows = live
       .map((d) => {
         const s = d.data(),
           p = pm[s.token] || {},
@@ -878,6 +979,7 @@ const A = {
         count: q.tN,
       }));
     return {
+      removed: subs.size - live.length,
       rows,
       qTimes,
       timeDist: {
@@ -986,7 +1088,9 @@ const A = {
   // ---------- integrity ----------
   async "integrity.summary"() {
     const [s, es] = await Promise.all([
-      col("submissions").select("eventId", "antiCheatLog.riskScore").get(),
+      col("submissions")
+        .select("eventId", "antiCheatLog.riskScore", "hidden")
+        .get(),
       col("events").select("name").get(),
     ]);
     const m = {};
@@ -1004,7 +1108,7 @@ const A = {
       const x = d.data(),
         r = (x.antiCheatLog && x.antiCheatLog.riskScore) || 0,
         e = m[x.eventId];
-      if (!e) return;
+      if (!e || x.hidden) return;
       e.total++;
       if (r >= 70) e.high++;
       else if (r >= 40) e.medium++;
@@ -1016,7 +1120,7 @@ const A = {
     const [s, ps] = await Promise.all([
       col("submissions")
         .where("eventId", "==", eid)
-        .select("token", "answers", "score", "antiCheatLog")
+        .select("token", "answers", "score", "antiCheatLog", "hidden")
         .get(),
       col("participants")
         .where("eventId", "==", eid)
@@ -1027,7 +1131,10 @@ const A = {
     ps.forEach(
       (d) => (nm[d.data().token] = (d.data().metadata || {}).name || ""),
     );
-    const subs = s.docs.map((d) => d.data()).slice(0, 400);
+    const subs = s.docs
+      .map((d) => d.data())
+      .filter((x) => !x.hidden)
+      .slice(0, 400);
     const people = subs
       .map((x) => {
         const l = x.antiCheatLog || {};
@@ -1099,7 +1206,9 @@ exports.handler = async (event) => {
     if (!(await isAdmin(sid))) return fail(401, "Not signed in");
     const fn = A[b.action];
     if (!fn) return fail(400, "Unknown action");
-    return send(200, { success: true, ...(await fn(b, sid)) });
+    const out = await fn(b, sid);
+    if (!READS.includes(b.action)) await bump("a");
+    return send(200, { success: true, ...out });
   } catch (err) {
     if (err.status) return fail(err.status, err.message);
     console.error("admin", err);

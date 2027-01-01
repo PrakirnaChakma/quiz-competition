@@ -49,9 +49,7 @@ function group(qs) {
   return [...m.values()];
 }
 const usedIn = (g) =>
-  html`${g.copies.some((c) => !c.eventId)
-    ? html`<span class="badge info">Bank</span> `
-    : ""}${g.copies
+  html`${g.copies
     .filter((c) => c.eventId)
     .map(
       (c) =>
@@ -89,7 +87,25 @@ function prevQ(f) {
   math(el);
 }
 
-async function call(action, body = {}) {
+const READS = [
+  "dashboard",
+  "events.list",
+  "questions.list",
+  "participants.list",
+  "results.list",
+  "results.detail",
+  "integrity.summary",
+  "integrity.event",
+];
+const PLAIN = ["me", "login", "logout"];
+const cache = new Map(),
+  used = new Set();
+let seen = null,
+  syncedAt = 0,
+  shown = null,
+  dirty = false;
+
+async function raw(action, body = {}) {
   try {
     return await api("admin", { action, ...body });
   } catch (e) {
@@ -100,14 +116,81 @@ async function call(action, body = {}) {
     throw e;
   }
 }
-async function events(force) {
-  if (!force && S.events && Date.now() - S.evAt < 30000) return S.events;
-  S.events = (await call("events.list")).events;
-  S.evAt = Date.now();
-  return S.events;
+const fresh = async (k) => {
+  const v = await raw(...JSON.parse(k));
+  cache.set(k, { v });
+  return v;
+};
+async function reload() {
+  cache.forEach((e) => (e.old = true));
+  await Promise.all(
+    [...used].map((k) =>
+      fresh(k).catch(() => {
+        cache.delete(k);
+        used.delete(k);
+      }),
+    ),
+  );
+}
+async function call(action, body = {}) {
+  if (PLAIN.includes(action)) return raw(action, body);
+  if (!READS.includes(action)) {
+    try {
+      return await raw(action, body);
+    } finally {
+      await reload();
+    }
+  }
+  const k = JSON.stringify([action, body]),
+    hit = cache.get(k);
+  used.add(k);
+  if (!hit) return fresh(k);
+  if (hit.old) {
+    hit.old = false;
+    fresh(k)
+      .then(() => modal.open || route())
+      .catch(err);
+  }
+  return hit.v;
+}
+// optimistic update, repaint now
+function patch(list, fn) {
+  cache.forEach((e) => {
+    if (e.v[list]) e.v = { ...e.v, [list]: e.v[list].map(fn).filter(Boolean) };
+  });
+  route();
+}
+// pull other admins' and students' changes
+async function poll() {
+  if (
+    document.hidden ||
+    !$("#view") ||
+    modal.open ||
+    document.activeElement?.closest("#view form")
+  )
+    return;
+  const r = await raw("rev");
+  if (seen) {
+    if (r.a === seen.a && (r.s === seen.s || Date.now() - syncedAt < 20000))
+      return;
+    await reload();
+    if (!modal.open) await route();
+  }
+  seen = r;
+  syncedAt = Date.now();
+}
+setInterval(() => poll().catch(() => {}), 4000);
+
+async function events() {
+  return (S.events = (await call("events.list")).events);
 }
 const evName = (id) =>
   (S.events && (S.events.find((e) => e.id === id) || {}).name) || "-";
+const evState = (e) => {
+  if (e.endDate && Date.now() > e.endDate) return ["bad", "Ended"];
+  if (!e.isActive) return ["", "Inactive"];
+  return e.startDate > Date.now() ? ["warn", "Scheduled"] : ["ok", "Active"];
+};
 
 // ---------- shell + routing ----------
 const NAV = [
@@ -119,6 +202,9 @@ const NAV = [
   ["settings", "Settings"],
 ];
 function showLogin() {
+  cache.clear();
+  used.clear();
+  shown = seen = null;
   mountTop();
   put(
     app,
@@ -166,6 +252,14 @@ async function route() {
   if (!$("#view")) return;
   const p = location.hash.replace(/^#\/?/, "").split("/"),
     r = ++rid;
+  const same = shown === location.hash,
+    y = scrollY,
+    typing = document.activeElement?.matches("[data-search]");
+  shown = location.hash;
+  if (!same) {
+    used.clear();
+    scrollTo(0, 0);
+  }
   charts.forEach((c) => c.destroy());
   charts = [];
   $$("[data-nav]").forEach((a) =>
@@ -177,7 +271,7 @@ async function route() {
   const P = (x) => r === rid && put(view(), x);
   P.alive = () => r === rid;
   P.into = (s, x) => r === rid && $(s) && put($(s), x);
-  P(skeleton);
+  if (!same) P(skeleton);
   try {
     if (!p[0]) await Dash(P);
     else if (p[0] === "events") await Events(P);
@@ -196,15 +290,36 @@ async function route() {
         </div>`,
       );
   }
+  if (!same || r !== rid) return;
+  scrollTo(0, y);
+  const s = typing && $("[data-search]");
+  if (s) {
+    s.focus();
+    s.setSelectionRange(s.value.length, s.value.length);
+  }
 }
 
 // ---------- list engine (search, filters, select, paging) ----------
 function setList(items, match, pred, row) {
-  V = { items, match, pred, row, q: "", fl: {}, limit: 100, f: [] };
-  sel = new Set();
+  const old = V && V.key === location.hash ? V : null;
+  sel = new Set(old ? items.filter((i) => sel.has(i.id)).map((i) => i.id) : []);
+  V = {
+    items,
+    match,
+    pred,
+    row,
+    key: location.hash,
+    f: [],
+    q: old ? old.q : "",
+    fl: old ? old.fl : {},
+    limit: old ? old.limit : 100,
+  };
 }
 function drawRows() {
   if (!V || !$("#rows")) return;
+  const box = $("[data-search]");
+  if (box) box.value = V.q;
+  $$("[data-fl]").forEach((e) => (e.value = V.fl[e.dataset.fl] || ""));
   const q = V.q.toLowerCase();
   V.f = V.items.filter(
     (i) =>
@@ -294,6 +409,7 @@ function bar(sel, labels, data) {
       },
       options: {
         maintainAspectRatio: false,
+        animation: false,
         plugins: { legend: { display: false } },
         scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
       },
@@ -386,13 +502,19 @@ const evTable = (evs) =>
                   </td>
                   <td>
                     <button
-                      class="btn sm ${e.isActive ? "" : "ghost"}"
+                      class="btn sm ${evState(e)[1] === "Active"
+                        ? ""
+                        : "ghost"}"
                       data-act="toggle"
                       data-id="${e.id}"
                       data-field="isActive"
                       data-value="${!e.isActive}"
+                      title="${evState(e)[1] === "Ended"
+                        ? "Change close date to reopen"
+                        : ""}"
+                      ${evState(e)[1] === "Ended" ? "disabled" : ""}
                     >
-                      ${e.isActive ? "Active" : "Inactive"}
+                      ${evState(e)[1]}
                     </button>
                     <button
                       class="btn sm ${e.resultVisible ? "" : "ghost"}"
@@ -571,6 +693,7 @@ ${e.resultsHiddenMessage ||
   </form>`;
 }
 function openModal(title, body, lg) {
+  dirty = false;
   modal.className = "modal" + (lg ? " lg" : "");
   put(
     modal,
@@ -583,7 +706,17 @@ function openModal(title, body, lg) {
   if (!modal.open) modal.showModal();
 }
 modal.addEventListener("click", (e) => {
-  if (e.target === modal) modal.close();
+  if (e.target === modal && !$("form", modal)) modal.close();
+});
+modal.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    ACT.close();
+  }
+});
+modal.addEventListener("input", () => (dirty = true));
+addEventListener("beforeunload", (e) => {
+  if (dirty && modal.open) e.preventDefault();
 });
 
 // ---------- event page ----------
@@ -606,8 +739,7 @@ async function EventPage(P, id, tab) {
   P(
     html`<div class="pagehead">
         <h1 style="margin:0">${ev.name}</h1>
-        <span class="badge ${ev.isActive ? "ok" : ""}"
-          >${ev.isActive ? "Active" : "Inactive"}</span
+        <span class="badge ${evState(ev)[0]}">${evState(ev)[1]}</span
         ><span class="grow"></span
         ><a class="btn sm" href="#/events">All events</a>
       </div>
@@ -687,6 +819,7 @@ async function QView(P, scope, into) {
     (q, f) =>
       (!f.cat || q.category === f.cat) &&
       (!f.diff || q.difficulty === f.diff) &&
+      (!f.type || (q.type || "mcq") === f.type) &&
       (!f.ev || inEv(q, f.ev)),
     (q) =>
       html`<tr>
@@ -740,16 +873,16 @@ async function QView(P, scope, into) {
         "cat",
         "All categories",
         cats.map((c) => [c, c]),
-      )}${filterSel("diff", "Any difficulty", [
+      )}${filterSel("type", "All types", [
+        ["mcq", "Multiple choice"],
+        ["written", "Written"],
+      ])}${filterSel("diff", "Any difficulty", [
         ["easy", "Easy"],
         ["medium", "Medium"],
         ["hard", "Hard"],
       ])}${isEvent
         ? ""
-        : filterSel("ev", "All events", [
-            ["bank", "Bank only"],
-            ...evs.map((e) => [e.id, e.name]),
-          ])}`,
+        : filterSel("ev", "All events", [...evs.map((e) => [e.id, e.name])])}`,
     )}
     ${tableOf([
       "sel",
@@ -766,10 +899,7 @@ async function QView(P, scope, into) {
 async function Bank(P) {
   P(
     html`<div class="pagehead"><h1 style="margin:0">Question bank</h1></div>
-      <p class="muted">
-        Bank questions belong to no event. Assign copies to events, or add
-        questions straight into an event.
-      </p>
+      <p class="muted">Every question lives here. Assign copies to events.</p>
       <div id="bk"></div>`,
   );
   await QView(P, "", "#bk");
@@ -1114,6 +1244,7 @@ async function RView(P, id) {
     null,
     (r) =>
       html`<tr>
+        ${selBox(r.id)}
         <td>${r.rank}</td>
         <td>
           <strong>${r.name || "Anonymous"}</strong>
@@ -1218,8 +1349,17 @@ async function RView(P, id) {
         </section>
       </div>
       ${listTop(
-        html`<button class="btn sm" data-act="exportR">Export CSV</button>`,
+        html`<button class="btn sm" data-act="exportR">Export CSV</button>
+          <button class="btn sm danger needs" data-act="rmResult" disabled>
+            Remove (<span id="selN">0</span>)
+          </button>
+          ${d.removed
+            ? html`<button class="btn sm" data-act="restoreR">
+                Restore removed (${d.removed})
+              </button>`
+            : ""}`,
       )}${tableOf([
+        "sel",
         "#",
         "Participant",
         "School / class",
@@ -1401,6 +1541,7 @@ async function IView(P, id) {
               <th>Rapid</th>
               <th>Dup tabs</th>
               <th>Score</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -1428,6 +1569,15 @@ async function IView(P, id) {
                   <td>${p.rapid}</td>
                   <td>${p.dupTabs}</td>
                   <td>${p.score}</td>
+                  <td>
+                    <button
+                      class="btn sm danger"
+                      data-act="rmResult"
+                      data-id="${p.token}"
+                    >
+                      Remove
+                    </button>
+                  </td>
                 </tr>`,
             )}
           </tbody>
@@ -1513,7 +1663,11 @@ function Settings(P) {
 // ---------- actions ----------
 const ids = () => [...sel];
 const ACT = {
-  close: () => modal.close(),
+  close: () => {
+    if (dirty && !confirm("Discard unsaved changes?")) return;
+    dirty = false;
+    modal.close();
+  },
   reload: () => ($("#view") ? route() : location.reload()),
   more: () => {
     V.limit += 100;
@@ -1530,13 +1684,10 @@ const ACT = {
   newEvent: () => openModal("New event", eventForm()),
   editEvent: () => openModal("Event settings", eventForm(CUR)),
   async toggle(el) {
-    await call("events.toggle", {
-      id: el.dataset.id,
-      field: el.dataset.field,
-      value: el.dataset.value === "true",
-    });
-    await events(true);
-    route();
+    const { id, field } = el.dataset,
+      value = el.dataset.value === "true";
+    patch("events", (e) => (e.id === id ? { ...e, [field]: value } : e));
+    await call("events.toggle", { id, field, value }).finally(route);
   },
   async dupEvent(el) {
     await call("events.duplicate", { id: el.dataset.id });
@@ -1547,7 +1698,7 @@ const ACT = {
   async delEvent(el) {
     if (
       !confirm(
-        `Delete "${el.dataset.name}" with all its questions, participants and submissions? This cannot be undone.`,
+        `Delete "${el.dataset.name}" and its participants and submissions? Bank keeps questions.`,
       )
     )
       return;
@@ -1566,6 +1717,7 @@ const ACT = {
     prevQ($("[data-form=question]"));
   },
   ins: (el) => {
+    dirty = true;
     const fresh = !(lastField && lastField.isConnected),
       t = fresh ? $("[name=text]", modal) : lastField,
       s = "$" + el.dataset.s + "$";
@@ -1575,11 +1727,11 @@ const ACT = {
     prevQ(t.closest("form"));
   },
   async unassign(el) {
-    if (!confirm("Remove this question from the event?")) return;
-    await call("questions.delete", { ids: [el.dataset.id] });
+    if (!confirm("Remove from event? Bank keeps it.")) return;
+    const id = el.dataset.id;
+    patch("questions", (q) => (q.id === id ? { ...q, eventId: null } : q));
+    await call("questions.remove", { ids: [id] }).finally(route);
     toast("Removed", "success");
-    await events(true);
-    route();
   },
   addopt: () => {
     const d = document.createElement("div");
@@ -1595,17 +1747,20 @@ const ACT = {
           .filter((g) => sel.has(g.id))
           .flatMap((g) => g.copies.map((c) => c.id))
       : ids();
+    const action = V.grouped ? "questions.delete" : "questions.remove";
     if (
       !confirm(
         V.grouped
-          ? `Delete ${sel.size} question(s) and all ${all.length} copies across events?`
-          : `Delete ${sel.size} question(s)?`,
+          ? `Permanently delete ${sel.size} question(s) everywhere?`
+          : `Remove ${sel.size} question(s)? Bank keeps them.`,
       )
     )
       return;
-    await call("questions.delete", { ids: all });
-    toast("Deleted", "success");
-    route();
+    const gone = new Set(all);
+    sel.clear();
+    patch("questions", (q) => (gone.has(q.id) ? null : q));
+    await call(action, { ids: all }).finally(route);
+    toast("Done", "success");
   },
   importQ: (el) =>
     openModal(
@@ -1727,7 +1882,10 @@ const ACT = {
     );
   },
   async fromBank() {
-    const { questions } = await call("questions.list", { eventId: "bank" });
+    const all = (await call("questions.list", { eventId: "" })).questions;
+    const questions = group(all).filter(
+      (g) => !g.copies.some((c) => c.eventId === CUR.id),
+    );
     openModal(
       "Add from bank",
       questions.length
@@ -1748,9 +1906,7 @@ const ACT = {
               </button>
             </div>
           </form>`
-        : html`<p class="muted">
-            Bank is empty. Add questions in Question bank.
-          </p>`,
+        : html`<p class="muted">Nothing left to add.</p>`,
       true,
     );
   },
@@ -1932,8 +2088,20 @@ const ACT = {
     toast("Reset", "success");
     route();
   },
+  async rmResult(el) {
+    const list = el.dataset.id ? [el.dataset.id] : ids();
+    if (!confirm(`Remove ${list.length} result(s) and integrity data?`)) return;
+    await call("results.remove", { ids: list });
+    sel.clear();
+    route();
+  },
+  async restoreR() {
+    await call("results.restore", { eventId: CUR.id });
+    route();
+  },
   async delP() {
-    if (!confirm(`Delete ${sel.size} participant(s)?`)) return;
+    if (!confirm(`Delete ${sel.size} participant(s) and their results?`))
+      return;
     await call("participants.delete", { ids: ids() });
     toast("Deleted", "success");
     await events(true);
@@ -2107,17 +2275,45 @@ const FORM = {
       answers: val(f, "answers").split("\n"),
       manual: chk(f, "manual"),
     };
-    const idl = val(f, "ids").split(",").filter(Boolean);
-    await call("questions.save", {
-      id: val(f, "id"),
+    const id = val(f, "id"),
+      idl = val(f, "ids").split(",").filter(Boolean);
+    const body = {
+      id,
       ids: idl.length > 1 ? idl : undefined,
       eventId: val(f, "scope"),
       data,
-    });
+    };
+    dirty = false;
     modal.close();
-    toast("Saved", "success");
-    await events(true);
-    route();
+    if (id) {
+      const hit = new Set(idl.length > 1 ? idl : [id]);
+      const written = data.type === "written";
+      const next = {
+        ...data,
+        marks: +data.marks || 1,
+        order: +data.order || 0,
+        options: written ? [] : data.options.filter((o) => o.text || o.image),
+        answers: written
+          ? data.answers.map((a) => a.trim()).filter(Boolean)
+          : [],
+      };
+      patch("questions", (q) => (hit.has(q.id) ? { ...q, ...next } : q));
+    }
+    // not awaited: UI stays free
+    call("questions.save", body).then(
+      () => {
+        toast("Saved", "success");
+        route();
+      },
+      (x) => {
+        err(x);
+        if (!modal.open && f.isConnected) {
+          modal.showModal();
+          dirty = true;
+        }
+        route();
+      },
+    );
   },
   async import(f) {
     const file = f.elements.file.files[0],
@@ -2302,6 +2498,8 @@ async function start() {
   shell();
   if (!location.hash) location.hash = "#/";
   await route();
+  for (const a of ["questions.list", "participants.list"])
+    fresh(JSON.stringify([a, { eventId: "" }])).catch(() => {});
 }
 (async () => {
   mountTop();

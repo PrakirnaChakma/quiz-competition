@@ -14,6 +14,7 @@ const {
   points,
   negOf,
   tally,
+  bump,
 } = require("../lib/core");
 
 const GRACE = 20000;
@@ -145,6 +146,7 @@ const A = {
       t.update(c.ref, { startedAt: TS.fromMillis(now), used: true, loads: 0 });
       return now;
     });
+    await bump("s");
     return send(200, {
       success: true,
       startedAt,
@@ -246,7 +248,10 @@ const A = {
       if (err.code === 6) return fail(409, "Already submitted");
       throw err;
     }
-    await c.ref.update({ used: true, submittedAt: FV.serverTimestamp() });
+    await Promise.all([
+      c.ref.update({ used: true, submittedAt: FV.serverTimestamp() }),
+      bump("s"),
+    ]);
     return send(200, { success: true });
   },
 
@@ -273,11 +278,11 @@ const A = {
       col("questions").where("eventId", "==", c.eventId).get(),
       col("submissions")
         .where("eventId", "==", c.eventId)
-        .select("score")
+        .select("score", "hidden")
         .get(),
     ]);
-    const rank =
-      all.docs.filter((d) => (d.data().score || 0) > s.score).length + 1;
+    const live = all.docs.filter((d) => !d.data().hidden);
+    const rank = live.filter((d) => (d.data().score || 0) > s.score).length + 1;
     const show = e.showCorrectAnswers !== false;
     return send(200, {
       success: true,
@@ -295,7 +300,7 @@ const A = {
       passed: s.passed != null ? s.passed : null,
       passPercent: e.passPercent || 0,
       rank,
-      total: all.size,
+      total: live.length + (s.hidden ? 1 : 0),
       timeMs: s.timeSpentMs || null,
       answers: s.answers || {},
       detailed: s.detailedResults || {},

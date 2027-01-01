@@ -15,6 +15,7 @@ if (!admin.apps.length) {
   });
 }
 const db = admin.firestore();
+db.settings({ preferRest: true }); // faster cold starts
 const FV = admin.firestore.FieldValue;
 const TS = admin.firestore.Timestamp;
 
@@ -184,6 +185,12 @@ const tally = (raw, max, passPercent, detailed) => {
     passed: passPercent && !pending ? percentage >= passPercent : null,
   };
 };
+// shortcut: one doc, ~1 write/s; shard if exams outgrow
+const bump = (k) =>
+  db
+    .doc("meta/rev")
+    .set({ [k]: Date.now() + Math.random() }, { merge: true })
+    .catch(() => {});
 module.exports = {
   admin,
   db,
@@ -213,4 +220,5 @@ module.exports = {
   points,
   negOf,
   tally,
+  bump,
 };
