@@ -179,7 +179,7 @@ async function poll() {
   seen = r;
   syncedAt = Date.now();
 }
-setInterval(() => poll().catch(() => {}), 4000);
+setInterval(() => poll().catch(() => {}), 10000);
 
 async function events() {
   return (S.events = (await call("events.list")).events);
